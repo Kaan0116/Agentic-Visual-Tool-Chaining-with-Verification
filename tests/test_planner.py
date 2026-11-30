@@ -1,0 +1,53 @@
+import numpy as np
+
+from agent.executor import ToolExecutor
+from agent.planner import Planner
+from common.types import Item, Step, VerifyResult
+from tests.mocks import MockCountTool, MockCropTool, mock_llm
+
+IMG = np.zeros((40, 50, 3), np.uint8)
+ITEM = Item("x", "", "How many?", "", "counting", {"options": {"A": "3", "B": "7"}})
+
+
+def _decide(responses, tmp_path, **kw):
+    llm, resp = mock_llm(responses, tmp_path)
+    ex = ToolExecutor([MockCountTool(), MockCropTool()])
+    d = Planner(llm).decide(ITEM, IMG, None, kw.pop("steps", []), ex.specs(), ex.validate, **kw)
+    return d, resp
+
+
+def test_valid_tool_call(tmp_path):
+    d, resp = _decide([{"thought": "count", "action": "call_tool", "tool": "count_blobs",
+                        "params": {"threshold": "128"}}], tmp_path)
+    assert d.valid and d.tool == "count_blobs" and d.params == {"threshold": 128}
+    system, prompt, n_img = resp.prompts[0]
+    assert '"action"' in system and "count_blobs" in prompt and "A. 3" in prompt and n_img == 1
+
+
+def test_invalid_tool_then_fixed(tmp_path):
+    d, resp = _decide([{"action": "call_tool", "tool": "zoom", "params": {}},
+                       {"action": "answer", "answer": "B"}], tmp_path)
+    assert d.valid and d.answer == "B" and d.n_attempts == 2
+    assert "bilinmeyen araç" in resp.prompts[1][1] and "INVALID" in resp.prompts[1][1]
+
+
+def test_invalid_twice_marks_step_invalid(tmp_path):
+    d, resp = _decide([{"action": "call_tool", "tool": "crop", "params": {"x": 1}}], tmp_path)
+    assert not d.valid and "parametre hataları" in d.error and len(resp.prompts) == 2
+
+
+def test_final_step_forbids_tools(tmp_path):
+    d, resp = _decide([{"action": "call_tool", "tool": "count_blobs", "params": {"threshold": 1}},
+                       {"action": "answer", "answer": "A"}], tmp_path, final_step=True)
+    assert d.valid and d.action == "answer"
+    assert "LAST step" in resp.prompts[0][1]
+
+
+def test_history_and_feedback_in_prompt(tmp_path):
+    steps = [Step(0, "count it", "count_blobs", {"threshold": 100}, "found 7 blobs", data={"count": 7}),
+             Step(1, "answer", "answer", {"answer": "A"}, "",
+                  verifier=VerifyResult(False, "tool counted 7", suggested_answer="B"))]
+    d, resp = _decide([{"action": "answer", "answer": "B"}], tmp_path, steps=steps,
+                      feedback=["Your answer 'A' was REJECTED"])
+    prompt = resp.prompts[0][1]
+    assert "found 7 blobs" in prompt and "REJECTED" in prompt and "suggested: 'B'" in prompt

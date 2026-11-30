@@ -1,0 +1,115 @@
+"""Mock araç + mock verifier + senaryolu LLM ile uçtan uca loop testleri."""
+import json
+
+from agent.executor import ToolExecutor
+from agent.loop import Agent
+from agent.trace import load_trace
+from tests.mocks import MockCountTool, MockCountVerifier, MockCropTool, make_item, mock_llm
+
+
+def _agent(tmp_path, responses, verifier=None, tools=None, **cfg):
+    llm, resp = mock_llm(responses, tmp_path)
+    config = {"agent": {"runs_dir": str(tmp_path / "runs"), "max_steps": 6, **cfg}}
+    ex = ToolExecutor(tools if tools is not None else [MockCountTool(7), MockCropTool()])
+    agent = Agent(llm=llm, executor=ex, verifier_lookup=lambda c: verifier, config=config, run_id="test")
+    return agent, resp
+
+
+CALL_COUNT = {"thought": "count blobs", "action": "call_tool", "tool": "count_blobs", "params": {"threshold": 128}}
+CROP = {"thought": "zoom", "action": "call_tool", "tool": "crop", "params": {"x": 0, "y": 0, "w": 30, "h": 30}}
+
+
+def test_verifier_rejects_then_accepts(tmp_path):
+    v = MockCountVerifier()
+    agent, resp = _agent(tmp_path, [CROP, CALL_COUNT,
+                                    {"thought": "guess", "action": "answer", "answer": "6"},
+                                    {"thought": "use suggestion", "action": "answer", "answer": "7"}], v)
+    item = make_item(tmp_path)
+    r = agent.run(item)
+    assert r.stopped_by == "verified" and r.final_answer == "7"
+    assert [s.tool for s in r.steps] == ["crop", "count_blobs", "answer", "answer"]
+    assert r.steps[2].verifier.ok is False and r.steps[3].verifier.ok is True
+    assert r.n_calls == 4 and r.cost_usd > 0
+    # crop görseli çalışma görseli oldu -> sonraki planner çağrıları 2 görsel aldı
+    assert [p[2] for p in resp.prompts] == [1, 2, 2, 2]
+    # verifier geri bildirimi planner'a ulaştı
+    assert "REJECTED" in resp.prompts[3][1] and "'7'" in resp.prompts[3][1]
+    # gold cevap planner'a ve verifier'a sızmadı
+    assert all(it.answer == "" for it in v.seen_items)
+    # trace dosyası yazıldı ve geri okunabiliyor
+    path = tmp_path / "runs" / "test" / "t_1.json"
+    it2, r2 = load_trace(path)
+    assert it2.answer == "7" and r2.final_answer == "7" and r2.steps[3].verifier.ok
+    assert (tmp_path / "runs" / "test" / r.steps[0].image_path).exists()
+    summary = json.loads((tmp_path / "runs" / "test" / "summary.jsonl").read_text(encoding="utf-8"))
+    assert summary["stopped_by"] == "verified"
+
+
+def test_no_verifier_mode_stops_at_first_answer(tmp_path):
+    agent, _ = _agent(tmp_path, [CALL_COUNT, {"action": "answer", "answer": "6"}], MockCountVerifier())
+    r = agent.run(make_item(tmp_path), use_verifier=False)
+    assert r.stopped_by == "planner_stop" and r.final_answer == "6" and r.steps[-1].verifier is None
+
+
+def test_max_steps_returns_last_candidate(tmp_path):
+    v = MockCountVerifier()
+    agent, resp = _agent(tmp_path, [CALL_COUNT, {"action": "answer", "answer": "5"},
+                                    {"action": "answer", "answer": "4"}], v)
+    r = agent.run(make_item(tmp_path), max_steps=3)
+    assert r.stopped_by == "max_steps" and r.final_answer == "4" and len(r.steps) == 3
+    assert "LAST step" in resp.prompts[-1][1]
+
+
+def test_repeated_call_is_blocked(tmp_path):
+    tool = MockCountTool(7)
+    agent, resp = _agent(tmp_path, [CALL_COUNT, CALL_COUNT, CALL_COUNT, {"action": "answer", "answer": "7"}],
+                         MockCountVerifier(), tools=[tool])
+    r = agent.run(make_item(tmp_path))
+    assert tool.calls == 1
+    assert [s.error for s in r.steps[:3]] == [None, "repeat", "repeat"]
+    assert "repeating identical tool calls" in resp.prompts[3][1]
+    assert r.stopped_by == "verified"
+
+
+def test_same_call_on_new_working_image_is_allowed(tmp_path):
+    tool = MockCountTool(7)
+    agent, _ = _agent(tmp_path, [CALL_COUNT, CROP, CALL_COUNT, {"action": "answer", "answer": "7"}],
+                      None, tools=[tool, MockCropTool()])
+    r = agent.run(make_item(tmp_path))
+    assert tool.calls == 2 and r.stopped_by == "planner_stop"
+
+
+def test_invalid_planner_output_counts_as_failed_step(tmp_path):
+    agent, resp = _agent(tmp_path, ["garbage"] * 6 + [json.dumps({"action": "answer", "answer": "7"})], None)
+    r = agent.run(make_item(tmp_path), max_steps=3)
+    # adım 1: 3 JSON denemesi x 2 planner denemesi = 6 çağrı, hepsi bozuk -> invalid
+    assert r.steps[0].tool == "invalid" and r.steps[0].error == "invalid"
+    assert r.steps[1].tool == "answer" and r.final_answer == "7"
+    assert r.n_calls == 7
+
+
+def test_tool_error_is_observation(tmp_path):
+    from tests.mocks import FailingTool
+    agent, resp = _agent(tmp_path, [{"action": "call_tool", "tool": "explode", "params": {}},
+                                    {"action": "answer", "answer": "1"}], None, tools=[FailingTool()])
+    r = agent.run(make_item(tmp_path))
+    assert r.steps[0].error == "tool_error" and "HATA" in r.steps[0].observation_text
+    assert "boom" in resp.prompts[1][1]
+
+
+def test_verifier_crash_does_not_hang(tmp_path):
+    class Crash(MockCountVerifier):
+        def verify(self, *a):
+            raise RuntimeError("x")
+
+    agent, _ = _agent(tmp_path, [{"action": "answer", "answer": "3"}], Crash())
+    r = agent.run(make_item(tmp_path))
+    assert r.stopped_by == "planner_stop" and r.steps[0].error == "verifier_error"
+
+
+def test_rejected_answer_not_reverified(tmp_path):
+    v = MockCountVerifier()
+    agent, _ = _agent(tmp_path, [CALL_COUNT, {"action": "answer", "answer": "5"},
+                                 {"action": "answer", "answer": "5"}, {"action": "answer", "answer": "7"}], v)
+    r = agent.run(make_item(tmp_path))
+    assert len(v.seen_items) == 2 and r.steps[2].error == "repeat_answer" and r.stopped_by == "verified"

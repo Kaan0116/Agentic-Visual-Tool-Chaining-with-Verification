@@ -1,0 +1,175 @@
+"""Planner: her adımda bir sonraki eylemi (araç çağrısı veya cevap) seçen VLM.
+
+Çıktı sözleşmesi (katı JSON):
+  {"thought": str, "action": "call_tool"|"answer", "tool": str, "params": {...},
+   "source": "working"|"original" (opsiyonel), "answer": str}
+
+Geçersiz çıktı (bozuk JSON, bilinmeyen araç, hatalı parametre) -> hata planner'a
+geri bildirilip BİR kez daha sorulur; yine geçersizse Decision(valid=False) döner.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Optional, Sequence
+
+import numpy as np
+
+from common.dataset import format_question
+from common.llm import LLM, JSONParseError
+from common.types import Item, Step
+
+PROMPTS_DIR = Path(__file__).parent / "prompts"
+ValidateFn = Callable[[str, dict], tuple[list, dict]]  # (tool, params) -> (errors, coerced params)
+
+
+@dataclass
+class Decision:
+    thought: str = ""
+    action: str = ""
+    tool: str = ""
+    params: dict = field(default_factory=dict)
+    answer: str = ""
+    source: str = "working"
+    valid: bool = True
+    error: str = ""
+    raw: Optional[dict | str] = None
+    n_attempts: int = 1
+
+
+def render(template: str, **kw) -> str:
+    for k, v in kw.items():
+        template = template.replace("{{" + k + "}}", str(v))
+    return template
+
+
+def load_prompts(prompts_dir: Path = PROMPTS_DIR) -> dict[str, str]:
+    return {p.stem: p.read_text(encoding="utf-8") for p in Path(prompts_dir).glob("*.md")}
+
+
+def _truncate(s: str, n: int) -> str:
+    s = s or ""
+    return s if len(s) <= n else s[:n] + f" …[+{len(s) - n} karakter]"
+
+
+class Planner:
+    def __init__(self, llm: LLM, prompts_dir: Path = PROMPTS_DIR, max_obs_chars: int = 800,
+                 max_tokens: Optional[int] = None):
+        self.llm = llm
+        self.prompts = load_prompts(prompts_dir)
+        self.max_obs_chars = max_obs_chars
+        self.max_tokens = max_tokens
+
+    # ------------------------------------------------------------ prompt
+    def format_tools(self, tool_specs: Sequence[dict]) -> str:
+        if not tool_specs:
+            return "(no tools are available - answer directly)"
+        lines = []
+        for t in tool_specs:
+            lines.append(f"- {t['name']}: {t.get('description', '')}\n"
+                         f"  params_schema: {json.dumps(t.get('params_schema') or {}, ensure_ascii=False)}")
+        return "\n".join(lines)
+
+    def format_history(self, steps: Sequence[Step]) -> str:
+        if not steps:
+            return "(no steps yet)"
+        out = []
+        for s in steps:
+            if s.tool == "answer":
+                line = f"[{s.idx + 1}] thought: {s.thought}\n    ANSWER: {s.params.get('answer', '')!r}"
+                if s.verifier is not None:
+                    v = s.verifier
+                    line += f"\n    verifier: {'ACCEPTED' if v.ok else 'REJECTED'} - {v.reason}"
+                    if v.suggested_answer:
+                        line += f" (suggested: {v.suggested_answer!r})"
+                if s.observation_text:
+                    line += f"\n    note: {_truncate(s.observation_text, self.max_obs_chars)}"
+            else:
+                line = (f"[{s.idx + 1}] thought: {s.thought}\n    action: {s.tool}"
+                        f"({json.dumps(s.params, ensure_ascii=False)})\n"
+                        f"    observation: {_truncate(s.observation_text, self.max_obs_chars)}")
+                if s.image_path or s.data.get("_produced_image"):
+                    line += "\n    (this step produced a new working image)"
+            out.append(line)
+        return "\n".join(out)
+
+    def build_prompt(self, item: Item, original: np.ndarray, working: Optional[np.ndarray],
+                     steps: Sequence[Step], tool_specs: Sequence[dict], feedback: Sequence[str],
+                     step_no: int, max_steps: int, final_step: bool) -> str:
+        h, w = original.shape[:2]
+        images = f"Image 1 = ORIGINAL image, size {w}x{h} px."
+        if working is not None:
+            wh, ww = working.shape[:2]
+            images += f"\nImage 2 = current WORKING image (tools run on it by default), size {ww}x{wh} px."
+        else:
+            images += "\nNo working image yet: tools run on the original image."
+        return render(
+            self.prompts["step"],
+            question=format_question(item), images=images,
+            tools=self.format_tools(tool_specs) if not final_step else "(tools disabled on the last step)",
+            history=self.format_history(steps),
+            feedback="\n".join(f"- {f}" for f in feedback) if feedback else "(none)",
+            final_note=self.prompts.get("final_step", "") if final_step else "",
+            step_no=step_no, max_steps=max_steps)
+
+    # ------------------------------------------------------------ decide
+    def decide(self, item: Item, original: np.ndarray, working: Optional[np.ndarray],
+               steps: Sequence[Step], tool_specs: Sequence[dict], validate: ValidateFn,
+               feedback: Sequence[str] = (), step_no: int = 1, max_steps: int = 1,
+               final_step: bool = False) -> Decision:
+        """LLMError yukarı fırlatılır (loop yakalar)."""
+        base_prompt = self.build_prompt(item, original, working, steps, tool_specs, feedback,
+                                        step_no, max_steps, final_step)
+        images = [original] + ([working] if working is not None else [])
+        tool_names = {t["name"] for t in tool_specs}
+        prompt, d = base_prompt, Decision()
+        for attempt in (1, 2):
+            try:
+                obj, _ = self.llm.chat_json(prompt, images=images, system=self.prompts["system"],
+                                            max_tokens=self.max_tokens, tag=f"planner:{item.id}:s{step_no}")
+                d = self._validate(obj, tool_names, validate, final_step)
+            except JSONParseError as e:
+                d = Decision(valid=False, error=f"geçerli JSON değil: {e}", raw=None)
+            d.n_attempts = attempt
+            if d.valid:
+                return d
+            raw = json.dumps(d.raw, ensure_ascii=False)[:600] if d.raw is not None else "(unparseable)"
+            prompt = base_prompt + render(self.prompts["invalid"], error=d.error, raw=raw)
+        return d
+
+    @staticmethod
+    def _validate(obj: dict, tool_names: set, validate: ValidateFn, final_step: bool) -> Decision:
+        d = Decision(raw=obj, thought=str(obj.get("thought", "") or ""))
+        action = str(obj.get("action", "")).strip()
+        d.action = action
+        src = str(obj.get("source") or "working").strip().lower()
+        if src not in ("working", "original"):
+            return _invalid(d, f"'source' 'working' veya 'original' olmalı, gelen {src!r}")
+        d.source = src
+        if action == "answer":
+            ans = obj.get("answer")
+            if ans is None or str(ans).strip() == "":
+                return _invalid(d, "action 'answer' ama 'answer' alanı boş")
+            d.answer = str(ans).strip()
+            return d
+        if action == "call_tool":
+            if final_step:
+                return _invalid(d, "bu son adım: araç çağrılamaz, action 'answer' olmalı")
+            tool = str(obj.get("tool", "") or "").strip()
+            if tool not in tool_names:
+                return _invalid(d, f"bilinmeyen araç {tool!r}; geçerli araçlar: {sorted(tool_names)}")
+            params = obj.get("params") or {}
+            errors, coerced = validate(tool, params)
+            if errors:
+                return _invalid(d, f"'{tool}' parametre hataları: " + "; ".join(errors), tool=tool, params=params)
+            d.tool, d.params = tool, coerced
+            return d
+        return _invalid(d, f"'action' 'call_tool' veya 'answer' olmalı, gelen {action!r}")
+
+
+def _invalid(d: Decision, msg: str, tool: str = "", params: Optional[dict] = None) -> Decision:
+    d.valid, d.error = False, msg
+    d.tool = tool or d.tool
+    d.params = params if params is not None else d.params
+    return d
