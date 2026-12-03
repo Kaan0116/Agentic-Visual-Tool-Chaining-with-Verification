@@ -1,5 +1,6 @@
 numpy>=1.24
 opencv-python-headless>=4.8
+rapidocr_onnxruntime>=1.2   # OCR motoru (tools/ocr.py): Çince + İngilizce, sistem kurulumu gerekmez
 pyyaml>=6.0
 python-dotenv>=1.0
 anthropic>=1.0
