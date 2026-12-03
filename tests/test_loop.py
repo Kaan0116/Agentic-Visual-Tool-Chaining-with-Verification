@@ -113,3 +113,27 @@ def test_rejected_answer_not_reverified(tmp_path):
                                  {"action": "answer", "answer": "5"}, {"action": "answer", "answer": "7"}], v)
     r = agent.run(make_item(tmp_path))
     assert len(v.seen_items) == 2 and r.steps[2].error == "repeat_answer" and r.stopped_by == "verified"
+
+
+class _UnverifiableVerifier:
+    """Desteklenmeyen grafik türü gibi: her zaman 'doğrulanamadı' der."""
+    category = "chart"
+
+    def __init__(self):
+        self.calls = 0
+
+    def verify(self, item, image, candidate, trace):
+        from verifiers.base import unverifiable
+        self.calls += 1
+        return unverifiable("pie charts are not supported", chart_type="pie")
+
+
+def test_unverifiable_accepts_answer_without_rejecting(tmp_path):
+    v = _UnverifiableVerifier()
+    agent, resp = _agent(tmp_path, [CALL_COUNT, {"action": "answer", "answer": "B"},
+                                    {"action": "answer", "answer": "C"}], v)
+    r = agent.run(make_item(tmp_path, category="chart"))
+    assert r.stopped_by == "unverifiable" and r.final_answer == "B"
+    assert v.calls == 1 and len(r.steps) == 2
+    assert r.steps[-1].verifier.evidence["unverifiable"] is True
+    assert not any("REJECTED" in p[1] for p in resp.prompts)  # planner'a ret geri bildirimi gitmedi

@@ -79,7 +79,7 @@ class Result:
     steps: list
     n_calls: int  # toplam LLM/VLM çağrısı
     cost_usd: float
-    stopped_by: str  # "verified" | "max_steps" | "planner_stop" | EK: "error"
+    stopped_by: str  # "verified" | "max_steps" | "planner_stop" | EK: "error" | "unverifiable"
     meta: dict = field(default_factory=dict)  # EK: token sayıları, süre, model, ...
 
 

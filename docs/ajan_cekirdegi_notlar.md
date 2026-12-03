@@ -56,6 +56,8 @@ Trace'i Python'da tekrar yüklemek için: `from agent.trace import load_trace; i
 
 5. **Durma kuralları**
    - `verified`: verifier aday cevabı onayladı.
+   - `unverifiable`: verifier soruyu kontrol edemedi (`ok=False` + `evidence["unverifiable"]=True`,
+     ör. desteklenmeyen grafik türü). Ret sayılmaz; cevap verifier yokmuş gibi kabul edilir.
    - `planner_stop`: verifier kapalı (`--no-verifier`) veya kategori için verifier yok; planner'ın ilk cevabında durur.
    - `max_steps`: adım sınırı doldu, son aday döner.
    - `error`: LLM kalıcı hatası.
