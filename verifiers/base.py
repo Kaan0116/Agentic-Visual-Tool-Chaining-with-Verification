@@ -28,7 +28,7 @@ except ImportError:  # pragma: no cover - dosya henüz yok
 
 __all__ = ["Item", "Verifier", "VerifyResult", "normalize_answer", "parse_number", "numbers_close",
            "edit_distance", "text_similarity", "option_text", "closest_option", "is_option_letter",
-           "unverifiable"]
+           "unverifiable", "verifier_config", "verifier_llm"]
 
 _LETTER = re.compile(r"^\s*[\(\[]?\s*([A-Da-d])\s*[\)\]\.:]?\s*(?:$|[\s\.:].*)", re.S)
 _NUM = re.compile(r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[-+]?\.\d+")
@@ -127,6 +127,27 @@ def closest_option(value, options: dict, rel_tol: float = 0.05) -> Optional[str]
     sims = {k: text_similarity(value, o) for k, o in options.items()}
     k = max(sims, key=sims.get)
     return k if sims[k] >= 0.5 else None
+
+
+def verifier_config(name: Optional[str] = None) -> dict:
+    """config.yaml -> verifiers bölümü (name verilirse verifiers.<name>). Yoksa boş sözlük."""
+    from common.config import load_config
+
+    v = load_config().get("verifiers") or {}
+    return (v.get(name) or {}) if name else v
+
+
+def verifier_llm():
+    """Verifier'ların ayrı LLM çağrıları için sarmalayıcı (aynı loglama ve maliyet takibi).
+    Model: config verifiers.llm_model, yoksa llm.model (planner ile aynı)."""
+    from common.config import load_config
+    from common.llm import LLM
+
+    cfg = load_config()
+    model = (cfg.get("verifiers") or {}).get("llm_model")
+    if model:
+        cfg["llm"]["model"] = model
+    return LLM(cfg)
 
 
 def unverifiable(reason: str, **evidence) -> VerifyResult:
