@@ -331,3 +331,71 @@ def test_ocr_mirrored_needs_flip():
 def test_ocr_blank_image():
     obs = run("ocr", np.full((100, 100, 3), 255, np.uint8))
     assert obs.data["n_lines"] == 0 and "No text" in obs.text
+
+
+# ---------- gözden geçirmede bulunanlar (regresyon)
+
+def _dots_on_white(gray=True):
+    img = np.full((400, 600, 3), 255, np.uint8)
+    for i in range(5):
+        cv2.circle(img, (60 + 100 * i, 200), 15, (0, 0, 0), -1)
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if gray else img
+
+
+def test_gray_black_on_white_counts_objects_not_background():
+    for img in (_dots_on_white(gray=True), _dots_on_white(gray=False)):
+        obs = get_tool("count_components").run(img)
+        assert obs.data["count"] == 5, obs.text
+    obs = get_tool("find_contours").run(_dots_on_white(gray=True))
+    assert obs.data["count"] == 5, obs.text
+
+
+def test_binary_mask_with_large_central_object_is_not_inverted():
+    m = np.zeros((200, 200), np.uint8)
+    m[20:180, 20:180] = 255  # beyaz çoğunlukta ama kenarlar siyah: tek nesne
+    assert get_tool("count_components").run(m).data["count"] == 1
+
+
+def test_lines_on_white_background_are_not_hundreds():
+    img = np.full((400, 600), 255, np.uint8)
+    cv2.line(img, (20, 380), (580, 380), 0, 2)
+    cv2.line(img, (20, 20), (20, 380), 0, 2)
+    obs = get_tool("detect_shapes").run(img, shape="line")
+    assert 1 <= obs.data["count"] <= 8, obs.text
+
+
+def test_split_touching_is_fast_on_many_blobs():
+    import time
+    m = np.zeros((2000, 2000), np.uint8)
+    rng = np.random.default_rng(0)
+    for _ in range(300):
+        cv2.circle(m, (int(rng.integers(20, 1980)), int(rng.integers(20, 1980))), 10, 255, -1)
+    t = time.perf_counter()
+    get_tool("count_components").run(m, split_touching=True, min_area=1)
+    assert time.perf_counter() - t < 5
+
+
+def test_label_stats_match_per_label_scan():
+    from tools.analysis import _label_stats
+    labels = np.zeros((50, 60), np.int32)
+    labels[5:10, 5:20] = 3
+    labels[30:45, 40:42] = 7
+    st = _label_stats(labels)
+    assert st[0][:5] == (5, 5, 15, 5, 75) and st[1][:5] == (40, 30, 2, 15, 30)
+
+
+def test_put_label_handles_non_ascii():
+    from tools._cv import put_label
+    img = np.zeros((50, 200, 3), np.uint8)
+    put_label(img, "Çay 北京", (5, 30))  # hata vermemeli; "?" yerine aksansız/yıldızlı yazar
+    assert img.any()
+
+
+def test_ocr_upscale_is_capped(monkeypatch):
+    import tools.ocr as ocr
+    seen = {}
+    monkeypatch.setattr(ocr, "available_engines", lambda: ["rapidocr"])
+    monkeypatch.setattr(ocr, "_ocr_rapid", lambda img: seen.setdefault("shape", img.shape) and [])
+    ocr.run_ocr(np.zeros((2, 5000, 3), np.uint8), upscale=4)
+    h, w = seen["shape"][:2]
+    assert max(h, w) <= ocr.MAX_OCR_SIDE and h * w <= ocr.MAX_OCR_PIXELS * 1.01

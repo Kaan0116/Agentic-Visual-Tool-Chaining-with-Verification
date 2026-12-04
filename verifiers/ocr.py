@@ -6,13 +6,15 @@ Yöntem (AID401 planı, Kişi C madde 3):
   2. Dönüşümler: ajanın uyguladığı flip/rotate adımları ve sorudaki ipuçları ("mirrored", "upside
      down") orijinal görsele uygulanır; ayna yazı ancak böyle okunur.
   3. Her bölge iki farklı ön işlemeyle OCR'lanır: (a) büyütme + adaptive threshold, (b) CLAHE.
-     Bunlar ajanın kendi okumasından bağımsızdır.
+     Bunlar ajanın kendi okumasından bağımsızdır (ama birbirlerinden değil: aynı pikseller).
   3b. Bu okumalar adayı birebir bulamazsa LLM'e SORUYA göre bölge sorulur (aday cevap gösterilmez;
      ayrı ve loglanan çağrı, tag "verifier_ocr_region", config: verifiers.ocr.llm_region). Bölge kenar
      payıyla kesilip büyütülür ve aynı iki ön işlemeyle okunur. Koordinatlar, deneyde en iyi çıkan
      konvansiyonla istenir (experiments/coord_frames/FINDINGS.md).
   4. Karar (sırayla):
-       - bir okuma adayı BİREBİR içeriyorsa                               -> ok=True
+       - sorunun işaret ettiği bölgenin (LLM) okuması adayı BİREBİR,
+         bütün kelime olarak içeriyorsa                                   -> ok=True
+       - aday görselde birebir var ama o bölgede yok (yanlış satır?)      -> unverifiable
        - en az iki GÜVENLİ (>=0.8) okuma adaya benzeyen AYNI farklı
          metinde uyuşuyorsa (ör. "CALORIFS" yerine "CALORIES")             -> ok=False, suggested_answer
        - yakın ama birebir olmayan okuma (benzerlik >= eşik)             -> unverifiable
@@ -22,8 +24,11 @@ Yöntem (AID401 planı, Kişi C madde 3):
      "MH02p.6980", güven 0.74). Bu yüzden "bulamadım" ya da düşük güvenli farklı okuma ret sebebi
      sayılmaz; yalnızca güvenli ve tutarlı bir alternatif varsa reddedilir.
 
-Eşleşme: sayısal ve kısa (<=3 karakter) adaylar birebir alt dize olarak aranır; daha uzun metinlerde
-normalize edit-distance benzerliği >= 0.8 (config: verifiers.ocr.text_threshold) yeterlidir.
+Eşleşme: "birebir" yalnızca BÜTÜN token eşleşmesidir ("2012" içindeki "12", "Dumplings" içindeki
+"Dumpling" birebir sayılmaz; CJK yazıda boşluk olmadığından sınır aranmaz). Sayısal ve kısa (<=3
+karakter) adaylarda yakın eşleşme hiçbir şey kanıtlamaz; daha uzun metinlerde normalize edit-distance
+benzerliği >= 0.8 (config: verifiers.ocr.text_threshold) "yakın" sayılır. Ret için alternatif, adaydan
+harf/rakam olarak farklı olmalı (noktalama, tire türü ve aksan farkı karşı kanıt değildir).
 
 Sınırlar: konum doğrulanmaz ("ilk satırın ilk karakteri" sorusunda karakterin görselde var olduğu
 kontrol edilir, ilk satırda olduğu değil). Ajanın rotate adımından sonraki crop'lar orijinal
@@ -31,10 +36,11 @@ koordinata çevrilemez; o durumda yalnızca tüm görsel okunur.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import time
 import unicodedata
-from collections import Counter
+from collections import Counter, OrderedDict
 from typing import Optional
 
 import cv2
@@ -58,24 +64,68 @@ GEOMETRY_PRESERVING = {"convert_color", "enhance", "filter", "threshold", "color
                        "edge_detect", "count_components", "find_contours", "detect_shapes", "draw", "ocr"}
 _STRICT = re.compile(r"^[\d.,%$€£¥+\-:/]+$")
 _MIRROR = re.compile(r"mirror|flipped|reversed|镜像|翻转", re.I)
+# "üçüncü satırdaki yazı" gibi konumsal sorular: bölgede birden çok satır varsa hangisi olduğu doğrulanamaz
+_POSITIONAL = re.compile(r"\b(first|second|third|fourth|fifth|last|top|bottom|middle)\s+(row|line)s?\b|"
+                         r"\b(row|line)\s+\d|\bwhich\s+(row|line)\b|第.{1,2}[行排]", re.I)
 _UPSIDE = re.compile(r"upside[\s-]*down|rotated 180|倒置", re.I)
 
 FULL_MAX_SIDE = 2400   # tüm görsel okuması için üst sınır (hız); kırpımlar tam çözünürlükte okunur
 CROP_MIN_SIDE = 64     # kırpım bundan küçükse büyütülür
 MAX_REGIONS = 3        # trace'ten alınan en fazla kırpım bölgesi
 MAX_VARIANTS = 2       # en fazla dönüşüm varyantı (orijinal dahil)
+MAX_REGION_FRAC = 0.5  # LLM bölgesi görselin bundan büyük kısmıysa konum kanıtı sayılmaz
 
 
 # ---------------------------------------------------------------- metin eşleştirme
 def compact(s: str) -> tuple[str, str]:
     """-> (karşılaştırma metni, aynı uzunlukta orijinal karakterler). NFKC, boşluksuz, küçük harf."""
-    cmp_chars, orig_chars = [], []
+    t, o, _ = _compact_gaps(s)
+    return t, o
+
+
+def _compact_gaps(s: str) -> tuple[str, str, list]:
+    """compact + her karakterden önce boşluk (ya da metin başı) var mı."""
+    cmp_chars, orig_chars, gaps = [], [], []
+    gap = True
     for ch in unicodedata.normalize("NFKC", str(s or "")):
         if ch.isspace():
+            gap = True
             continue
         cmp_chars.append(ch.lower())
         orig_chars.append(ch)
-    return "".join(cmp_chars), "".join(orig_chars)
+        gaps.append(gap)
+        gap = False
+    return "".join(cmp_chars), "".join(orig_chars), gaps
+
+
+def alnum_key(s: str) -> str:
+    """Yalnızca harf/rakam, aksansız, küçük harf: "2019–2020" ile "2019-2020", "café" ile "cafe" aynı."""
+    d = unicodedata.normalize("NFKD", str(s or ""))
+    return "".join(ch.lower() for ch in d if ch.isalnum() and not unicodedata.combining(ch))
+
+
+def _wordch(ch: str) -> bool:
+    """Kelime içi karakter (Latin/rakam vb.). CJK yazıda boşluk olmadığından sınır aranmaz."""
+    return ch.isalnum() and ord(ch) < 0x2E80
+
+
+def _bounded(t: str, gaps: list, i: int, n: int) -> bool:
+    """t[i:i+n] bir kelime/sayı parçası değil, bütün bir token mı? "12", "2012" içinde değil; "698",
+    "6980" içinde değil; "12", "12.5" içinde değil; "Dumpling", "Dumplings" içinde değil."""
+    if i > 0 and not gaps[i]:
+        a, left = t[i], t[i - 1]
+        if _wordch(a) and _wordch(left):
+            return False
+        if a.isdigit() and left in ".," and i > 1 and t[i - 2].isdigit():
+            return False
+    j = i + n
+    if j < len(t) and not gaps[j]:
+        a, right = t[j - 1], t[j]
+        if _wordch(a) and _wordch(right):
+            return False
+        if a.isdigit() and right in ".," and j + 1 < len(t) and t[j + 1].isdigit():
+            return False
+    return True
 
 
 def clean_candidate(s: str) -> str:
@@ -87,27 +137,62 @@ def is_strict(c: str) -> bool:
     return bool(_STRICT.match(c)) or len(c) <= 3
 
 
+MAX_FUZZY_LEN = 80      # bundan uzun adaylarda pencere taraması yapılmaz (karesel maliyet)
+MAX_TEXT_LEN = 20000
+
+
 def best_window(candidate: str, text: str) -> tuple[float, str]:
-    """Adaya en çok benzeyen alt dize: -> (benzerlik 0-1, alt dizenin orijinal hali)."""
+    """Adaya en çok benzeyen alt dize: -> (benzerlik 0-1, alt dizenin orijinal hali).
+
+    1.0 yalnızca BÜTÜN bir token eşleşmesinde verilir: başka bir kelimenin/sayının parçası olan eşleşme
+    ("2012" içindeki "12") en fazla 0.99 alır, yani "yakın ama birebir değil" sayılır (onay değil)."""
     c, _ = compact(candidate)
-    t, t_orig = compact(text)
+    t, t_orig, gaps = _compact_gaps(text)
+    t, t_orig, gaps = t[:MAX_TEXT_LEN], t_orig[:MAX_TEXT_LEN], gaps[:MAX_TEXT_LEN]
     if not c or not t:
         return 0.0, ""
     if _STRICT.match(c):  # "1,234" ile "1234" aynı sayı: binlik ayırıcıyı iki tarafta da at
         c = c.replace(",", "")
         keep = [k for k, ch in enumerate(t) if ch != ","]
-        t, t_orig = "".join(t[k] for k in keep), "".join(t_orig[k] for k in keep)
+        t, t_orig, gaps = "".join(t[k] for k in keep), "".join(t_orig[k] for k in keep), [gaps[k] for k in keep]
+    partial = None
     i = t.find(c)
-    if i >= 0:
-        return 1.0, t_orig[i:i + len(c)]
+    while i >= 0:
+        if _bounded(t, gaps, i, len(c)):
+            return 1.0, t_orig[i:i + len(c)]
+        partial = partial if partial is not None else i
+        i = t.find(c, i + 1)
+    if len(c) > MAX_FUZZY_LEN:
+        return (0.99, t_orig[partial:partial + len(c)]) if partial is not None else (0.0, "")
     best, best_s = 0.0, ""
     for L in {max(1, len(c) - 1), len(c), len(c) + 1}:
         for i in range(0, max(0, len(t) - L) + 1):
             w = t[i:i + L]
             sim = 1.0 - edit_distance(c, w) / max(len(c), L)
+            if sim >= 1.0:
+                sim = 0.99  # birebir ama token parçası (yukarıda bütün token bulunamadı)
             if sim > best:
                 best, best_s = sim, t_orig[i:i + L]
     return best, best_s
+
+
+# ---------------------------------------------------------------- OCR önbelleği
+_OCR_CACHE: "OrderedDict[tuple, list]" = OrderedDict()
+_OCR_CACHE_MAX = 64
+
+
+def _cached_ocr(img: np.ndarray, min_conf: float) -> list:
+    """Loop aynı item'ı her retten sonra yeniden doğrular; aynı piksellerin OCR'ı tekrarlanmasın."""
+    key = (img.shape, str(img.dtype), hashlib.blake2b(np.ascontiguousarray(img).tobytes(), digest_size=16).digest(),
+           float(min_conf))
+    if key in _OCR_CACHE:
+        _OCR_CACHE.move_to_end(key)
+        return [dict(l) for l in _OCR_CACHE[key]]
+    lines = run_ocr(img, min_conf=min_conf)
+    _OCR_CACHE[key] = [dict(l) for l in lines]
+    while len(_OCR_CACHE) > _OCR_CACHE_MAX:
+        _OCR_CACHE.popitem(last=False)
+    return lines
 
 
 # ---------------------------------------------------------------- bölgeler ve dönüşümler
@@ -181,6 +266,14 @@ def apply_transform(img: np.ndarray, flip: str, angle: float) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- ön işlemeler
+def _inside(bb: list, box: list, min_cover: float = 0.5) -> bool:
+    """bb kutusunun en az yarısı box içinde mi?"""
+    ix = max(0.0, min(bb[2], box[2]) - max(bb[0], box[0]))
+    iy = max(0.0, min(bb[3], box[3]) - max(bb[1], box[1]))
+    area = max(1e-9, (bb[2] - bb[0]) * (bb[3] - bb[1]))
+    return ix * iy / area >= min_cover
+
+
 def _rescale(img: np.ndarray, full: bool) -> np.ndarray:
     h, w = img.shape[:2]
     if full:
@@ -240,16 +333,24 @@ class OCRVerifier(Verifier):
             self._llm = verifier_llm()
         return self._llm
 
-    def _read_jobs(self, jobs: list[tuple[str, str, np.ndarray, bool]]) -> list[dict]:
-        """jobs: (varyant, bölge adı, görsel parçası, tüm görsel mi) -> her ön işleme için bir okuma."""
+    def _read_jobs(self, jobs: list[tuple]) -> list[dict]:
+        """jobs: (varyant, bölge adı, görsel parçası, tüm görsel mi, orijinaldeki sol-üst köşe ya da None)
+        -> her ön işleme için bir okuma. Köşe biliniyorsa satır kutuları orijinal koordinata çevrilir."""
         out = []
-        for variant, rname, part, full in jobs:
-            part = _rescale(part, full=full)
+        for variant, rname, part0, full, origin in jobs:
+            part = _rescale(part0, full=full)
             for pname, prep in PREPROCESSINGS.items():
-                lines = run_ocr(prep(part), min_conf=self.min_conf)
+                img = prep(part)
+                lines = _cached_ocr(img, self.min_conf)
+                boxes = []
+                if origin is not None:
+                    sx, sy = part0.shape[1] / img.shape[1], part0.shape[0] / img.shape[0]
+                    boxes = [(l["text"], [origin[0] + l["bbox"][0] * sx, origin[1] + l["bbox"][1] * sy,
+                                          origin[0] + l["bbox"][2] * sx, origin[1] + l["bbox"][3] * sy])
+                             for l in lines]
                 out.append({"variant": variant, "region": rname, "prep": pname,
                             "text": join_lines(lines), "n_lines": len(lines),
-                            "_lines": [(l["text"], l["conf"]) for l in lines]})
+                            "_lines": [(l["text"], l["conf"]) for l in lines], "_boxes": boxes})
         return out
 
     def readings(self, item: Item, image: np.ndarray, trace: list, box: Optional[list] = None) -> list[dict]:
@@ -259,13 +360,16 @@ class OCRVerifier(Verifier):
         jobs = []
         for flip, angle in transforms_for(item.question, trace):
             variant = f"flip={flip},angle={angle:g}"
+            plain = (flip, angle) == ("none", 0.0)  # kutular yalnızca orijinal yönelimde orijinale çevrilir
             if box is not None:  # bölgeyi kes, sonra dönüştür (= dönüştürülmüş görselde aynı bölge)
                 part = image[box[1]:box[3], box[0]:box[2]]
-                jobs.append((variant, f"llm{box}", apply_transform(part, flip, angle), False))
+                jobs.append((variant, f"llm{box}", apply_transform(part, flip, angle), False,
+                             (box[0], box[1]) if plain else None))
                 continue
-            jobs.append((variant, "full", apply_transform(image, flip, angle), True))
-            if (flip, angle) == ("none", 0.0):  # trace bölgeleri yalnızca orijinal yönelimde geçerli
-                jobs += [(variant, f"crop{b}", image[b[1]:b[3], b[0]:b[2]], False) for b in trace_boxes]
+            jobs.append((variant, "full", apply_transform(image, flip, angle), True, (0, 0) if plain else None))
+            if plain:  # trace bölgeleri yalnızca orijinal yönelimde geçerli
+                jobs += [(variant, f"crop{b}", image[b[1]:b[3], b[0]:b[2]], False, (b[0], b[1]))
+                         for b in trace_boxes]
         return self._read_jobs(jobs)
 
     @staticmethod
@@ -316,9 +420,14 @@ class OCRVerifier(Verifier):
         if not (c1 == c2 or (min(len(c1), len(c2)) >= 2 and (c1 in c2 or c2 in c1))):
             return unverifiable(f"two LLM readings disagree ({t1!r} vs {t2!r})", **ev)
         agreed = t1 if len(c1) <= len(c2) else t2
-        if cc and (cc == compact(agreed)[0] or (len(cc) >= 2 and cc in c1 and cc in c2)):
+        # aday iki okumada da BÜTÜN token olarak geçmeli ("Nikolaikirch", "Nikolaikirche Univ." içinde değil)
+        if cc and (cc == compact(agreed)[0] or (len(cc) >= 2 and best_window(cand, t1)[0] >= 1.0
+                                                and best_window(cand, t2)[0] >= 1.0)):
             return VerifyResult(ok=True, evidence=ev,
                                 reason=f"two LLM readings of the region (tight and wide crop) both give {agreed!r}")
+        if alnum_key(agreed) == alnum_key(cand):  # yalnızca noktalama/aksan farkı: karşı kanıt değil
+            return unverifiable(f"two LLM readings give {agreed!r}, which differs from {cand!r} only in punctuation",
+                                **ev)
         return VerifyResult(ok=False, evidence=ev, suggested_answer=agreed,
                             reason=f"two LLM readings of the region both give {agreed!r}, not {cand!r}")
 
@@ -334,18 +443,34 @@ class OCRVerifier(Verifier):
                 r["sim"], r["match"] = best_window(cand, r["text"])
                 r["conf"] = self._match_conf(cand, r.pop("_lines"))
                 r["supports"] = r["sim"] >= thr
+                boxes = r.pop("_boxes", [])
+                r["match_boxes"] = [[round(v) for v in bb] for t, bb in boxes if best_window(cand, t)[0] >= 1.0]
+                r["_all_boxes"] = boxes
             return rs
 
         reads = score(self.readings(item, image, trace))
         llm_info = None
-        if self.use_llm_region and not any(r["sim"] >= 1.0 for r in reads):
-            # Ucuz okumalar yetmedi: LLM'e SORUYA göre bölge sor (aday cevap verilmez), o bölgeyi oku
+        if self.use_llm_region:
+            # Metnin görselde BİR YERDE geçmesi cevap olduğunu göstermez (yanlış satırı okumak tipik hata;
+            # görseldeki başka bir satır 28 denemenin 9'unda onaylanıyordu). Onay için metin, sorunun işaret
+            # ettiği bölgede de okunmalı: LLM'e SORUYA göre bölge sor (aday cevap verilmez), o bölgeyi oku.
             box, llm_info = locate_region(self._get_llm(), image, item.question, what="text",
                                           tag="verifier_ocr_region")
             if box is not None:
-                reads += score(self.readings(item, image, trace, box=box))
+                H, W = image.shape[:2]
+                frac = (box[2] - box[0]) * (box[3] - box[1]) / max(1, W * H)
+                local = score(self.readings(item, image, trace, box=box))
+                if frac <= MAX_REGION_FRAC:  # görselin yarısından büyük "bölge" bir yer göstermez
+                    for r in local:
+                        r["localized"] = True
+                    # bölge kesiti okunamasa da (küçük kırpım, kenar payı) tüm görselde bulunan eşleşmenin
+                    # kutusu bölgenin içindeyse yer doğrulanmış sayılır
+                    for r in reads:
+                        r["localized"] = any(_inside(bb, box) for bb in r.get("match_boxes", []))
+                reads += local
         evidence = {"candidate": cand, "strict": strict, "threshold": thr,
-                    "readings": [{k: (v[:300] if k == "text" else v) for k, v in r.items()} for r in reads],
+                    "readings": [{k: (v[:300] if k == "text" else v) for k, v in r.items() if not k.startswith("_")}
+                                 for r in reads],
                     "llm_region": llm_info, "elapsed_s": round(time.perf_counter() - t0, 2)}
 
         def where(rs):
@@ -357,13 +482,30 @@ class OCRVerifier(Verifier):
         if exact and len(compact(cand)[0]) == 1:
             return unverifiable(f"single-character answer {cand!r}: its presence in the image does not show it "
                                 f"is the right character", **evidence)
-        if exact:
+        located = [r for r in exact if r.get("localized")]
+        if located and _POSITIONAL.search(item.question or ""):
+            box = (llm_info or {}).get("box")
+            others = {t.strip() for r in reads if r.get("region") == "full" and r.get("variant", "").startswith("flip=none")
+                      for t, bb in r.get("_all_boxes", []) if box and _inside(bb, box)
+                      and best_window(cand, t)[0] < 1.0 and len(compact(t)[0]) >= 2}
+            if others:
+                return unverifiable(f"{cand!r} is in the region the question refers to, but that region holds other "
+                                    f"text lines too and the question asks for a specific row/line", **evidence)
+        if located:
             return VerifyResult(ok=True, evidence=evidence,
-                                reason=f"independent OCR reads {cand!r} exactly ({len(exact)}/{len(reads)} "
-                                       f"readings: {where(exact)})")
+                                reason=f"the verifier's own OCR reads {cand!r} as a whole word in the region the "
+                                       f"question refers to ({where(located)})")
+        if exact:
+            # metin görselde var ama sorunun işaret ettiği yerde bulunamadı: yanlış satır olabilir
+            return unverifiable(f"{cand!r} appears in the image ({where(exact)}), but not in the region the question "
+                                f"refers to, so it may be the wrong text", **evidence)
         # 2) en az iki GÜVENLİ okuma aynı farklı metinde uyuşuyor -> ret + öneri
+        # Alternatif, adaydan HARF/RAKAM olarak farklı olmalı: "2019–2020" ile "2019-2020", "Mr. Smith" ile
+        # "Mr Smith", ya da "2012" içindeki "12" karşı kanıt değildir.
+        cand_key = alnum_key(cand)
         alts = Counter(compact(r["match"])[0] for r in reads
-                       if r["match"] and self.alt_threshold <= r["sim"] < 1.0 and r["conf"] >= self.confident)
+                       if r["match"] and self.alt_threshold <= r["sim"] < 1.0 and r["conf"] >= self.confident
+                       and alnum_key(r["match"]) != cand_key)
         if alts:
             alt_key, n = alts.most_common(1)[0]
             if n >= 2:
@@ -371,7 +513,7 @@ class OCRVerifier(Verifier):
                 evidence["alternative"] = shown
                 return VerifyResult(
                     ok=False, evidence=evidence, suggested_answer=shown,
-                    reason=(f"{n} independent, confident OCR readings show {shown!r} where the answer is {cand!r}; "
+                    reason=(f"{n} confident OCR readings (separate preprocessings/regions) show {shown!r} where the answer is {cand!r}; "
                             f"re-check the characters (crop + resize the text, then ocr)"))
         # 3) yakın ama birebir değil, güvenli bir alternatif de yok -> doğrulanamadı (ONAY DEĞİL).
         #    Gerçek veride bu kural yanlış onayların çoğunu üretiyordu: ocr_14'te OCR gold metni birebir

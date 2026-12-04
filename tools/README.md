@@ -77,8 +77,11 @@ Seçim ilkeleri:
 - Sınır dışı parametreler sıkıştırılır ve bu `text`'te yazılır. Anlamsız girdi (boş kesit
   gibi) `ValueError` fırlatır; executor bunu `HATA: ...` gözlemine çevirir.
 - İkili görsel bekleyen araçlar (`count_components`, `find_contours`) ikili olmayan girdiyi
-  Otsu ile otomatik eşikler ve bunu `text`'te belirtir. Nesneler **beyaz** (ön plan) olmalı;
-  değilse `invert` kullanılmalı.
+  Otsu ile otomatik eşikler ve bunu `text`'te belirtir. Nesneler **beyaz** (ön plan) olmalı.
+  Beyaz arka planda siyah nesneler içeren ikili/gri bir görsel (çoğunluk beyaz ve kenarlar beyaz)
+  otomatik ters çevrilir ve bu da `text`'te yazılır.
+- `detect_shapes shape=line` girdiyi yalnızca seyrek bir kenar haritasıysa (beyaz < %30) doğrudan
+  kullanır; aksi halde önce Canny uygular.
 
 ## OCR motoru
 
@@ -86,6 +89,9 @@ Varsayılan motor [RapidOCR](https://github.com/RapidAI/RapidOCR) (PaddleOCR mod
 onnxruntime). Seçme nedeni:
 - OCR sorularının bir kısmı Çince (`天`, `任璐` gibi cevaplar).
 - `pip install` dışında sistem kurulumu gerektirmiyor, modeller paketin içinde.
+
+Büyütme 12 MP / 8000 px ile sınırlıdır. Motor thread-safe değil, kilitle korunur; zaman aşımına
+uğramış bir çağrı kilidi tutuyorsa sonraki çağrı 60 sn sonra hata verir (sonsuza dek beklemez).
 
 `pytesseract` kuruluysa ve Tesseract sistemde varsa `engine="tesseract"` ile o da
 kullanılabilir. Motor ilk kullanımda bir kez yüklenir (~1 sn). Büyük görselde (4032x3024) bir

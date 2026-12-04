@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from common.types import Observation, Tool
-from tools._cv import (COLORS, area_summary, as_bgr, as_gray, bbox_of, boolean, ensure_binary, enum,
+from tools._cv import (COLORS, area_summary, as_bgr, as_gray, bbox_of, boolean, ensure_binary, enum, is_binary,
                        line_thickness, num, odd, put_label)
 
 MAX_LISTED = 300  # data'da listelenen en fazla nesne
@@ -45,6 +45,27 @@ def _split_touching(mask: np.ndarray, split: float) -> tuple[np.ndarray, int]:
     return markers, n_markers
 
 
+def _label_stats(labels: np.ndarray) -> list[tuple]:
+    """Etiket görüntüsündeki her etiket (>0) için (x, y, w, h, alan, cx, cy), tek geçişte.
+    Etiket başına labels == i taraması O(etiket x piksel) idi: 600 blob / 12 MP ~10 sn."""
+    W = labels.shape[1]
+    flat = labels.ravel()
+    nz = np.flatnonzero(flat > 0)
+    if nz.size == 0:
+        return []
+    lab = flat[nz]
+    order = np.argsort(lab, kind="stable")
+    lab, pos = lab[order], nz[order]
+    ys, xs = np.divmod(pos, W)
+    starts = np.concatenate([[0], np.flatnonzero(np.diff(lab)) + 1])
+    cnt = np.diff(np.concatenate([starts, [lab.size]]))
+    x0, x1 = np.minimum.reduceat(xs, starts), np.maximum.reduceat(xs, starts)
+    y0, y1 = np.minimum.reduceat(ys, starts), np.maximum.reduceat(ys, starts)
+    sx, sy = np.add.reduceat(xs, starts), np.add.reduceat(ys, starts)
+    return [(int(x0[k]), int(y0[k]), int(x1[k] - x0[k] + 1), int(y1[k] - y0[k] + 1), int(cnt[k]),
+             float(sx[k] / cnt[k]), float(sy[k] / cnt[k])) for k in range(len(starts))]
+
+
 class CountComponents(Tool):
     name = "count_components"
     description = ("Count separate white blobs in a binary mask (connected components), e.g. after threshold or "
@@ -72,12 +93,7 @@ class CountComponents(Tool):
             min_area = _auto_min_area(mask)
         if split_touching:
             labels, _ = _split_touching(mask, split_level)
-            ids = [i for i in np.unique(labels) if i > 0]
-            stats = []
-            for i in ids:
-                ys, xs = np.nonzero(labels == i)
-                stats.append((int(xs.min()), int(ys.min()), int(xs.max() - xs.min() + 1),
-                              int(ys.max() - ys.min() + 1), len(xs), float(xs.mean()), float(ys.mean())))
+            stats = _label_stats(labels)
         else:
             n, _, st, cen = cv2.connectedComponentsWithStats(mask, connectivity=8)
             stats = [(int(st[i, 0]), int(st[i, 1]), int(st[i, 2]), int(st[i, 3]), int(st[i, 4]),
@@ -239,7 +255,10 @@ class DetectShapes(Tool):
             return Observation(text=f"{len(found)} circles{rtxt} (min_dist={md}, sensitivity={sensitivity:g}).",
                                image=out, data={"count": len(found), "circles": found[:MAX_LISTED]})
         # line
-        edges = gray if set(np.unique(gray[::7, ::7]).tolist()) <= {0, 255} else cv2.Canny(gray, 50, 150)
+        # Zaten bir kenar haritası mı (seyrek beyaz çizgiler)? Beyaz arka planlı siyah-beyaz bir çizim de
+        # 0/255'tir ama kenar haritası değildir: Hough'a doğrudan verilirse yüzlerce sahte çizgi bulur.
+        edge_map = is_binary(gray) and float((gray > 0).mean()) < 0.3
+        edges = gray if edge_map else cv2.Canny(gray, 50, 150)
         ml = min_length or max(10, side // 10)
         segs = cv2.HoughLinesP(edges, 1, np.pi / 180, threshold=max(10, ml // 2), minLineLength=ml,
                                maxLineGap=max_gap)

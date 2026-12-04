@@ -44,6 +44,12 @@ from tools.ocr import join_lines, run_ocr
 from verifiers.base import normalize_answer, text_similarity
 
 HERE = Path(__file__).parent
+REPO = HERE.parents[1]
+
+
+def resolve_image(path: str) -> Path:
+    p = Path(path)
+    return p if p.is_absolute() else REPO / p
 ARMS = ["A", "B", "C", "D"]
 
 SYSTEM = ("You locate text in images. Reply with ONLY a JSON object "
@@ -55,6 +61,9 @@ FRAME_TEXT = {
     "B": ("Coordinates: normalized to 0-1000 on both axes (x = 0 left edge, 1000 right edge; "
           "y = 0 top edge, 1000 bottom edge), independent of the image size."),
     "C": "Coordinates: pixel coordinates of the image exactly as you see it, which is {w}x{h} px (origin top-left).",
+    # D: görsel 2576 px / 3.75 MP sınırına kadar küçültülmeden gönderilir ve model orijinal pikselde konuşur.
+    # Sınırı aşan görsellerde (deneydeki 22 büyük görselin 8'i) gönderilen görsel yine küçülür, ama istem
+    # orijinal boyutu söyler: o görsellerde D fiilen "daha büyük görselle A" olur (bkz. FINDINGS.md).
     "D": "Coordinates: pixel coordinates of the image, which is {W}x{H} px (origin top-left).",
 }
 
@@ -220,6 +229,8 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--max-cost", type=float, default=5.0,
+                    help="tahmini maliyet bunu (USD) aşarsa başlamadan dur; sınırsız için 0")
     # Açık modeller / OpenAI-uyumlu uç noktalar (OpenRouter, vLLM, Together, Gemini OpenAI API, ...)
     ap.add_argument("--base-url", default=None, help="openai sağlayıcısı için uç nokta, ör. https://openrouter.ai/api/v1")
     ap.add_argument("--api-key-env", default=None, help="anahtarın okunacağı ortam değişkeni, ör. OPENROUTER_API_KEY")
@@ -258,6 +269,8 @@ def main():
           f"estimated cost ~${cost * len(args.arms) / len(ARMS):.2f}")
     if args.dry_run:
         return
+    if args.max_cost and cost * len(args.arms) / len(ARMS) > args.max_cost:
+        raise SystemExit(f"estimated cost exceeds --max-cost {args.max_cost}; raise it to run anyway")
 
     llm_by_arm = {}
     for arm in args.arms:
@@ -270,16 +283,24 @@ def main():
 
     out_dir = HERE / "runs" / args.run_id
     out_dir.mkdir(parents=True, exist_ok=True)
-    rows = []
+    res_path = out_dir / "results.jsonl"
+    # Aynı --run-id ile yeniden başlatma: bitmiş (hedef, kol) çiftleri atlanır, satırlar iki kez sayılmaz
+    rows = [json.loads(l) for l in res_path.read_text(encoding="utf-8").splitlines() if l.strip()]         if res_path.exists() else []
+    done = {(r["id"], r["arm"]) for r in rows}
+    if done:
+        print(f"resuming {args.run_id}: {len(done)} results already done", flush=True)
     for k, rec in enumerate(records, 1):
-        img = load_image(rec["image_path"])
+        arms = [a for a in args.arms if (rec["id"], a) not in done]
+        if not arms:
+            continue
+        img = load_image(str(resolve_image(rec["image_path"])))
         rec["ocr_control"] = ocr_hit(img, rec["gold_box"], rec["target_text"])  # gold kutu okunabiliyor mu
         with ThreadPoolExecutor(max_workers=args.workers) as ex:
-            res = list(ex.map(lambda a: run_one(llm_by_arm, rec, a, img), args.arms))
+            res = list(ex.map(lambda a: run_one(llm_by_arm, rec, a, img), arms))
         rows.extend(res)
         print(f"[{k}/{len(records)}] {rec['id']} {rec['size'][0]}x{rec['size'][1]} "
               + " ".join(f"{r['arm']}:{'ok' if r['crop_ok'] else 'miss'}" for r in res), flush=True)
-        with open(out_dir / "results.jsonl", "a", encoding="utf-8") as f:
+        with open(res_path, "a", encoding="utf-8") as f:
             for r in res:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
     table = summarize(rows) + "\n\n" + frame_check(rows)

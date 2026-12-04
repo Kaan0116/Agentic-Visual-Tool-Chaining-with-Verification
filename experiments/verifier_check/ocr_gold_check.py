@@ -1,8 +1,13 @@
 """OCR verifier'ının gerçek veride ön kontrolü (Hafta 5 ölçümünün erken hali, LLM çağrısı yok).
 
-Her OCR item'ı için verifier'a iki aday verilir:
-  gold      gold cevabın kendisi     -> ideal: onay. Ret = yanlış ret (doğru cevabı itmek)
-  corrupt   bir karakteri değişmiş   -> ideal: ret. Onay = yanlış onay (hatayı kaçırmak)
+Her OCR item'ı için verifier'a altı aday verilir:
+  gold       gold cevabın kendisi                  -> ideal: onay. Ret = yanlış ret (doğru cevabı itmek)
+  format     gold, yalnızca noktalama/tire/harf     -> ideal: onay ya da doğrulanamadı; ret = yanlış ret
+             büyüklüğü farklı
+  corrupt    bir karakteri değişmiş                 -> ideal: ret. Onay = yanlış onay (hatayı kaçırmak)
+  truncated  sondan bir harf/rakam eksik            -> onay = yanlış onay ("6980" yerine "698")
+  extended   sona bir harf/rakam eklenmiş           -> onay = yanlış onay
+  other      görseldeki BAŞKA bir metin satırı      -> onay = yanlış onay (yanlış yeri okumak)
 "unverifiable" ayrıca sayılır: ne onay ne ret, ajan cevabını korur.
 
 Not: trace boş verilir (ajan kırpımı yok), yani yalnızca tüm görsel okunur; gerçek koşuda ajanın
@@ -58,6 +63,35 @@ def corrupt(s: str) -> str:
     return "".join(chars)
 
 
+def truncated(s: str) -> str:
+    idx = [i for i, ch in enumerate(s) if ch.isalnum()]
+    if len(idx) < 3:
+        return s + ("0" if s[-1:].isdigit() else "s")  # çok kısa: kırpılamaz, uzat
+    i = idx[-1]
+    return s[:i] + s[i + 1:]
+
+
+def extended(s: str) -> str:
+    return s + ("7" if s[-1:].isdigit() else ("S" if s[-1:].isupper() else "s"))
+
+
+def format_variant(s: str) -> str:
+    for a, b in (("-", "–"), (".", ""), (",", ""), (":", " :")):
+        if a in s:
+            return s.replace(a, b, 1)
+    return s.lower() if s != s.lower() else s.upper()
+
+
+def other_text(img, gold: str) -> str | None:
+    """Görselde gold'a benzemeyen, en uzun OCR satırı (planner'ın yanlış satırı okuması)."""
+    from verifiers.base import text_similarity
+    from verifiers.ocr import _cached_ocr
+    lines = [l["text"].strip() for l in _cached_ocr(img, 0.5) if len(l["text"].strip()) >= 2]
+    lines = [t for t in lines if text_similarity(t, gold) < 0.5 and gold.lower() not in t.lower()
+             and t.lower() not in gold.lower()]
+    return max(lines, key=len) if lines else None
+
+
 def outcome(r) -> str:
     if r.ok:
         return "accept"
@@ -91,22 +125,29 @@ def main():
         img = load_image(it.image_path)
         g = gold_text(it.answer)
         row = {"id": it.id, "gold_text": g, "size": list(img.shape[1::-1])}
-        for kind, cand in (("gold", g), ("corrupt", corrupt(g))):
+        cands = [("gold", g), ("format", format_variant(g)), ("corrupt", corrupt(g)),
+                 ("truncated", truncated(g)), ("extended", extended(g)), ("other", other_text(img, g))]
+        for kind, cand in cands:
+            if cand is None:
+                row[kind] = None
+                continue
             t = time.perf_counter()
             r = v.verify(it, img, cand, [])
             row[kind] = {"candidate": cand, "outcome": outcome(r), "reason": r.reason[:200],
                          "suggested": r.suggested_answer, "seconds": round(time.perf_counter() - t, 2),
                          "llm_box": (r.evidence.get("llm_region") or {}).get("box")}
         rows.append(row)
-        print(f"[{k}/{len(items)}] {it.id}: gold={row['gold']['outcome']} "
-              f"corrupt({row['corrupt']['candidate']!r})={row['corrupt']['outcome']}", flush=True)
+        print(f"[{k}/{len(items)}] {it.id}: " + " ".join(
+            f"{kind}={row[kind]['outcome']}" for kind, _ in cands if row.get(kind)), flush=True)
     usage_ctx.__exit__(None, None, None)
     out_path.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows) + "\n", encoding="utf-8")
-    for kind, good in (("gold", "accept"), ("corrupt", "reject")):
-        c = Counter(r[kind]["outcome"] for r in rows)
-        print(f"{kind:8s} accept={c['accept']} reject={c['reject']} unverifiable={c['unverifiable']} "
-              f"(ideal: {good})")
-    secs = [r[k]["seconds"] for r in rows for k in ("gold", "corrupt")]
+    kinds = (("gold", "accept"), ("format", "accept/unverifiable"), ("corrupt", "reject"),
+             ("truncated", "reject"), ("extended", "reject"), ("other", "reject"))
+    for kind, good in kinds:
+        c = Counter(r[kind]["outcome"] for r in rows if r.get(kind))
+        print(f"{kind:9s} n={sum(c.values()):2d} accept={c['accept']} reject={c['reject']} "
+              f"unverifiable={c['unverifiable']} (ideal: {good})")
+    secs = [r[k]["seconds"] for r in rows for k, _ in kinds if r.get(k)]
     print(f"median {sorted(secs)[len(secs) // 2]:.1f}s per verify, max {max(secs):.1f}s, total {time.time() - t0:.0f}s")
     print(f"LLM calls {usage.n_calls}, cost ${usage.cost_usd:.4f} -> {out_path.name}")
 

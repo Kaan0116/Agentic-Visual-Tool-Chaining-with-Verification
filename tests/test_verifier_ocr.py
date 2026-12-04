@@ -74,14 +74,37 @@ def test_registry_finds_ocr_verifier():
 
 # ---------- OCR'lı uçtan uca
 
+def _locating_llm(tmp_path, box):
+    from tests.mocks import mock_llm
+    x1, y1, x2, y2 = box
+    llm, resp = mock_llm([f'{{"found": true, "x1": {x1}, "y1": {y1}, "x2": {x2}, "y2": {y2}}}'] * 4, tmp_path)
+    return llm, resp
+
+
+LINE1, LINE2 = (20, 30, 690, 90), (20, 100, 690, 160)  # text_img'deki 1. ve 2. satırın bölgesi
+
+
 @needs_ocr
-def test_accepts_text_present():
+def test_accepts_text_in_the_region_the_question_points_to(tmp_path):
     img = text_img(["TOTAL CALORIES 130", "VISIT EXAMPLE.ORG"])
-    v = OCRVerifier(use_llm_region=False)
-    r = v.verify(item(), img, "130", [])
+    llm, resp = _locating_llm(tmp_path / "a", LINE1)
+    r = OCRVerifier(use_llm_region=True, llm=llm).verify(item("How many calories?"), img, "130", [])
     assert r.ok, r.reason
-    r = v.verify(item(), img, "example.org", [])  # harf büyüklüğü fark etmez
-    assert r.ok, r.reason
+    assert "130" not in resp.prompts[0][1]  # aday LLM'e gösterilmez
+    llm, _ = _locating_llm(tmp_path / "b", LINE2)
+    r = OCRVerifier(use_llm_region=True, llm=llm).verify(item("Which website?"), img, "example.org", [])
+    assert r.ok, r.reason  # harf büyüklüğü fark etmez
+
+
+@needs_ocr
+def test_text_elsewhere_in_the_image_is_not_accepted(tmp_path):
+    """Gözden geçirmede bulunan yanlış onay: planner yanlış satırı okursa, o metin de görselde vardır."""
+    img = text_img(["TOTAL CALORIES 130", "VISIT EXAMPLE.ORG"])
+    llm, _ = _locating_llm(tmp_path, LINE1)  # soru 1. satırı gösteriyor
+    r = OCRVerifier(use_llm_region=True, llm=llm).verify(item("How many calories?"), img, "EXAMPLE.ORG", [])
+    assert not r.ok and r.evidence.get("unverifiable") and "not in the region" in r.reason
+    r = OCRVerifier(use_llm_region=False).verify(item(), img, "130", [])  # konum bilinmiyor: onay yok
+    assert not r.ok and r.evidence.get("unverifiable")
 
 
 @needs_ocr
@@ -108,10 +131,11 @@ def test_wrong_number_is_not_accepted():
 
 
 @needs_ocr
-def test_mirrored_text_needs_question_hint():
+def test_mirrored_text_needs_question_hint(tmp_path):
     img = cv2.flip(text_img(["MIRROR TEXT"]), 1)
-    assert OCRVerifier(use_llm_region=False).verify(item("This is a left-right mirrored image. What does it say?"), img,
-                                "MIRROR TEXT", []).ok
+    llm, _ = _locating_llm(tmp_path, (300, 20, 690, 100))  # aynalı görselde yazının durduğu yer
+    assert OCRVerifier(use_llm_region=True, llm=llm).verify(
+        item("This is a left-right mirrored image. What does it say?"), img, "MIRROR TEXT", []).ok
 
 
 @needs_ocr
@@ -121,8 +145,9 @@ def test_small_text_found_via_agent_crop():
     cv2.putText(big, "SERIAL 48213", (2500, 2200), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2, cv2.LINE_AA)
     trace = [Step(0, "", "crop", {}, "", data={"bbox": [2400, 2100, 3000, 2300], "_produced_image": True})]
     r = OCRVerifier(use_llm_region=False).verify(item(), big, "48213", trace)
-    assert r.ok, r.reason
     assert any(rd["region"].startswith("crop") and rd["supports"] for rd in r.evidence["readings"])
+    # ajanın kendi kırpımı konum kanıtı değil (yanlış yeri kırpmış olabilir): okunur ama onaylanmaz
+    assert not r.ok and r.evidence.get("unverifiable")
 
 
 @needs_ocr
@@ -150,12 +175,11 @@ def test_llm_region_reads_text_when_cheap_readings_miss(tmp_path, monkeypatch):
 
 
 @needs_ocr
-def test_llm_not_called_when_cheap_readings_suffice(tmp_path):
-    from tests.mocks import mock_llm
-
-    llm, resp = mock_llm(['{"found": false}'], tmp_path)
-    r = OCRVerifier(use_llm_region=True, llm=llm).verify(item(), text_img(["TOTAL CALORIES 130"]), "130", [])
-    assert r.ok and resp.prompts == []  # maliyet yok
+def test_whole_image_region_is_not_location_evidence(tmp_path):
+    img = text_img(["TOTAL CALORIES 130"])
+    llm, _ = _locating_llm(tmp_path, (0, 0, 700, 220))  # "bölge" = tüm görsel
+    r = OCRVerifier(use_llm_region=True, llm=llm).verify(item("How many calories?"), img, "130", [])
+    assert not r.ok and r.evidence.get("unverifiable")
 
 
 def test_llm_region_failure_is_not_fatal(tmp_path):
@@ -209,3 +233,80 @@ def test_llm_read_disagreement_is_unverifiable(tmp_path):
 
 def test_llm_read_off_by_default():
     assert OCRVerifier(use_llm_region=False).use_llm_read is False
+
+
+def test_best_window_requires_whole_tokens():
+    """Bir kelimenin/sayının parçası olan eşleşme birebir sayılmaz (gözden geçirmede bulunan yanlış onay)."""
+    assert best_window("12", "report 2012 total")[0] < 1.0
+    assert best_window("12", "12.5 kg")[0] < 1.0
+    assert best_window("698", "MH02DN6980")[0] < 1.0
+    assert best_window("Dumpling", "Dumplings shop")[0] < 1.0
+    assert best_window("12", "total: 12 items")[0] == 1.0
+    assert best_window("12", "12%")[0] == 1.0
+    assert best_window("New York", "New York City")[0] == 1.0
+    assert best_window("北京", "北京市欢迎你")[0] == 1.0  # CJK: boşluk yok, sınır aranmaz
+    assert best_window("x" * 200, "y" * 5000)[0] == 0.0  # uzun aday: pencere taraması yok
+
+
+def _fake_reads(texts, conf=0.95):
+    return lambda self, it, img, tr, box=None: [
+        {"variant": "flip=none,angle=0", "region": f"r{k}", "prep": p, "text": t, "n_lines": 1,
+         "_lines": [(t, conf)]} for k, t in enumerate(texts) for p in ("thr", "clahe")]
+
+
+def test_substring_of_other_text_is_not_accepted(monkeypatch):
+    monkeypatch.setattr(OCRVerifier, "readings", _fake_reads(["Founded in 2012"]))
+    r = OCRVerifier(use_llm_region=False).verify(item("What year?"), np.zeros((10, 10, 3), np.uint8), "12", [])
+    assert not r.ok and r.evidence.get("unverifiable"), r.reason
+    assert r.suggested_answer is None  # adayın kendisi "alternatif" olarak önerilmez
+
+
+def test_punctuation_variant_is_not_rejected(monkeypatch):
+    monkeypatch.setattr(OCRVerifier, "readings", _fake_reads(["Season 2019-2020"]))
+    r = OCRVerifier(use_llm_region=False).verify(item("Which season?"), np.zeros((10, 10, 3), np.uint8),
+                                                 "2019–2020", [])
+    assert not (not r.ok and not r.evidence.get("unverifiable")), r.reason  # ret değil
+    monkeypatch.setattr(OCRVerifier, "readings", _fake_reads(["Mr Smith"]))
+    r = OCRVerifier(use_llm_region=False).verify(item("Who?"), np.zeros((10, 10, 3), np.uint8), "Mr. Smith", [])
+    assert r.ok or r.evidence.get("unverifiable"), r.reason
+
+
+def test_real_alternative_still_rejected(monkeypatch):
+    monkeypatch.setattr(OCRVerifier, "readings", _fake_reads(["CALORIES 120"]))
+    r = OCRVerifier(use_llm_region=False).verify(item("What word?"), np.zeros((10, 10, 3), np.uint8),
+                                                 "CALORIFS", [])
+    assert not r.ok and not r.evidence.get("unverifiable") and r.suggested_answer == "CALORIES"
+
+
+@needs_ocr
+def test_full_image_match_inside_located_region_is_accepted(tmp_path, monkeypatch):
+    """Bölge kesiti okunamasa da, tüm görselde bulunan eşleşmenin kutusu LLM bölgesinin içindeyse onay."""
+    img = text_img(["TOTAL CALORIES 130", "VISIT EXAMPLE.ORG"])
+    real = OCRVerifier.readings
+    monkeypatch.setattr(OCRVerifier, "readings",
+                        lambda self, it, im, tr, box=None: real(self, it, im, tr) if box is None else [])
+    llm, _ = _locating_llm(tmp_path / "a", LINE1)
+    assert OCRVerifier(use_llm_region=True, llm=llm).verify(item("How many calories?"), img, "130", []).ok
+    llm, _ = _locating_llm(tmp_path / "b", LINE2)  # soru 2. satırı gösteriyor: 130 orada değil
+    r = OCRVerifier(use_llm_region=True, llm=llm).verify(item("Which website?"), img, "130", [])
+    assert not r.ok and r.evidence.get("unverifiable")
+
+
+@needs_ocr
+def test_positional_question_with_several_lines_in_region_is_unverifiable(tmp_path):
+    """ocr_9 tipi: "üçüncü satır" sorusu, bölgede birden çok satır var -> hangi satır olduğu doğrulanamaz."""
+    img = text_img(["TOTAL CALORIES 130", "VISIT EXAMPLE.ORG"], size=(500, 900))
+    llm, _ = _locating_llm(tmp_path, (20, 30, 690, 160))  # iki satırı da kapsayan (ama görselin küçük bir kısmı)
+    r = OCRVerifier(use_llm_region=True, llm=llm).verify(item("What is written in the second line?"), img,
+                                                          "TOTAL CALORIES 130", [])
+    assert not r.ok and r.evidence.get("unverifiable") and "specific row/line" in r.reason
+
+
+def test_llm_read_truncated_answer_is_not_accepted(tmp_path):
+    from tests.mocks import mock_llm
+
+    img = np.full((100, 300, 3), 255, np.uint8)
+    llm, _ = mock_llm(['{"found": false}', '{"text": "TOM PALMER"}', '{"text": "TOM PALMER"}'], tmp_path)
+    r = OCRVerifier(use_llm_region=True, use_llm_read=True, llm=llm).verify(
+        item("Who is the author?"), img, "TOM PALME", [])
+    assert not r.ok and r.suggested_answer == "TOM PALMER"

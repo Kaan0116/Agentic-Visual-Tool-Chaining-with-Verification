@@ -59,6 +59,24 @@ Eşleştirilmiş (büyük görseller): C–A 7–2, C–D 9–4, C–B 7–4. G�
 daha iyi yapıyor. Bugünkü A'ya göre +7 puan; 7–2'lik eşleştirilmiş fark bu örneklem büyüklüğünde
 istatistiksel olarak ikna edici değil. B (normalize) küçük görsellerde iki modelde de en kötü.
 
+## D kolu hakkında not (gözden geçirmede bulundu)
+
+D kolunun istemi görselin ORİJİNAL boyutunu söyler. Görsel 2576 px / 3.75 MP sınırını aşıyorsa gönderilen
+görsel yine küçülür; bu durumda D, "daha büyük görselle A" olur, "1:1 piksel" değil. 22 büyük görselin
+8'i sınırı aşıyor (chart_81, chart_82, ocr_10, ocr_11, ocr_13, ocr_14, ocr_15, ocr_28).
+
+| Alt küme (büyük görseller) | Model | A | B | C | D |
+|---|---|---:|---:|---:|---:|
+| D sınırı içinde (46 hedef) | Haiku | 15 | 17 | **25** | 23 |
+| D sınırını aşan (28 hedef) | Haiku | 11 | 8 | **15** | 9 |
+| D sınırı içinde (46 hedef) | Opus | 30 | 29 | **32** | 30 |
+| D sınırını aşan (28 hedef) | Opus | 14 | 17 | **17** | 14 |
+
+- C her iki alt kümede de en iyi ya da eşit en iyi; ana sonuç değişmiyor.
+- "D, C'den kötü" karşılaştırması kısmen bu karışıklıktan geliyor: sınır içindeki görsellerde Haiku'da
+  D (23) C'ye (25) çok yakın. Yani 1:1 piksel gönderebildiğimiz sürece D de iyi; sorun sınırı aşan
+  görsellerde.
+
 ## Sınırlar
 
 - İki model, her biri tek koşu (tekrar yok).

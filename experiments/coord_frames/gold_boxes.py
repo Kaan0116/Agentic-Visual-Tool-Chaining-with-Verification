@@ -47,6 +47,18 @@ def pick(cands: list[dict], k: int = 2) -> list[dict]:
     return [pool[i] for i in idx]
 
 
+REPO = Path(__file__).resolve().parents[2]
+
+
+def _rel(path: str) -> str:
+    """Depo köküne göre göreli yol: JSON başka makinede / başka çalışma kopyasında da çalışsın."""
+    p = Path(path).resolve()
+    try:
+        return p.relative_to(REPO).as_posix()
+    except ValueError:
+        return str(path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--categories", nargs="+", default=["ocr", "chart"])
@@ -65,7 +77,7 @@ def main():
         chosen = pick(candidates(cache[it.id]["lines"]), per)
         for j, l in enumerate(chosen):
             out.append({"id": f"{it.id}#{j}", "item_id": it.id, "category": it.category,
-                        "image_path": it.image_path, "size": [w, h], "target_text": l["text"],
+                        "image_path": _rel(it.image_path), "size": [w, h], "target_text": l["text"],
                         "conf": l["conf"], "gold_box": l["bbox"],
                         "text_height": l["bbox"][3] - l["bbox"][1]})
         print(f"[{k}/{len(items)}] {it.id} {w}x{h}: {[l['text'] for l in chosen]}", flush=True)

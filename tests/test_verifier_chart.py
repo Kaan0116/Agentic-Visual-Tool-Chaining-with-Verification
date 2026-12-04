@@ -8,7 +8,8 @@ import pytest
 from common.types import Item
 from tests.mocks import mock_llm
 from tools.ocr import available_engines
-from verifiers.chart import ChartVerifier, best_unit_scale, literals_grounded, pie_rel_error
+from verifiers.chart import (ChartVerifier, best_unit_scale, choose_unit_scale, literal_errors,
+                             literals_grounded)
 from verifiers.chart_extract import color_name, extract, find_axes, numeric_value
 from verifiers.registry import get_verifier
 
@@ -69,7 +70,7 @@ def test_color_name():
 
 
 def test_literals_grounded():
-    facts = "bar 1: base 0, end 24.97; bar 2: end 39.88"
+    facts = [(0.0, 0.5), (24.97, 0.5), (39.88, 0.5)]  # ChartFacts.number_sources biçimi: (değer, hata)
     assert literals_grounded("24.97 / 39.88 * 100", facts, 2)[0]
     assert literals_grounded("25 + 40", facts, 2)[0]  # 25 ~ 24.97 ve 40 ~ 39.88: %1 yuvarlama payı içinde
     assert not literals_grounded("26 + 40", facts, 2)[0]  # 26, 24.97'den %4 uzak
@@ -78,9 +79,32 @@ def test_literals_grounded():
     assert literals_grounded("7", facts, 10)[0]  # sayım
 
 
+def test_grounding_ignores_pixel_coordinates():
+    """Olgu metnindeki koordinatlar (x=412) ve görsel boyutu kaynak değil: uydurma sayı onlara yaslanamaz."""
+    f = extract(pie_chart())
+    srcs = f.number_sources()
+    W, H = f.size
+    assert all(abs(v - W) > 1e-9 for v, _ in srcs)  # görsel genişliği bir değer değil
+    ok, bad = literals_grounded(f"{W} + 1000003", srcs, 2)
+    assert not ok and 1000003 in bad
+
+
+def test_literal_errors_pick_the_largest_matching_error():
+    srcs = [(25.0, 0.0), (25.0, 0.8), (48.0, 0.8)]  # 25 hem tick hem eksenden okunan çubuk değeri
+    assert literal_errors("48 - 25", srcs) == [0.8, 0.8]
+    assert literal_errors("1406", srcs) == [0.0]
+
+
 def test_best_unit_scale():
     assert best_unit_scale(0.128, {"A": 9.1, "B": 12.8}) == 100
     assert best_unit_scale(12.8, {"A": 9.1, "B": 12.8}) == 1
+
+
+def test_choose_unit_scale_refuses_ambiguous_units():
+    band = lambda x, sc: 0.05 * abs(x)  # noqa: E731
+    assert choose_unit_scale(0.128, {"A": 9.1, "B": 12.8}, band) == 100
+    assert choose_unit_scale(12.8, {"A": 12.8, "B": 1280}, band) == 1       # ölçek 1 uyuyorsa o
+    assert choose_unit_scale(7.2, {"A": 720, "B": 0.072, "C": 3}, band) is None  # hem %100 hem /100: belirsiz
 
 
 def test_registry_finds_chart_verifier():
@@ -175,7 +199,8 @@ def test_label_answer(tmp_path):
     opts = {"A": "ALPHA", "B": "BRAVO", "C": "DELTA"}
     assert v.verify(item("Which category is highest?", opts), bar_chart(), "C", []).ok
     r = v.verify(item("Which category is highest?", opts), bar_chart(), "A", [])
-    assert not r.ok and r.suggested_answer == "C"
+    # etiket cevapları asla reddedilmez: ilk iki çubuk okuma hatası kadar yakın olabilir
+    assert not r.ok and r.evidence.get("unverifiable") and r.suggested_answer is None
 
 
 def test_pie_ratio_with_percent_units(tmp_path):
@@ -301,13 +326,13 @@ def test_count_mode_confirms_but_never_rejects(tmp_path):
     assert not r.ok and r.evidence.get("unverifiable") and r.evidence.get("count_mode")
 
 
-def test_pie_rel_error_scales_with_small_shares():
-    from types import SimpleNamespace as NS
-    pies = [NS(sectors=[NS(share=0.072), NS(share=0.6), NS(share=0.328)])]
-    assert pie_rel_error("7.2", pies, 1.0) == pytest.approx(1 / 7.2)          # chart_5: küçük dilim
-    assert pie_rel_error("0.072 * 100", pies, 1.0) == pytest.approx(1 / 7.2)  # oran yazımı da eşleşir
-    assert pie_rel_error("60.0 / 32.8", pies, 1.0) == pytest.approx(1 / 60 + 1 / 32.8)
-    assert pie_rel_error("1406", pies, 1.0) == 0.0                            # pasta dışı sayı
+def test_pie_shares_carry_their_absolute_error():
+    f = extract(pie_chart())
+    red = next(s for s in f.pies[0].sectors if s.color == "red")
+    pct = round(100 * red.share, 1)
+    errs = literal_errors(f"{pct}", f.number_sources(pie_abs_pp=1.0))
+    assert errs == [1.0]
+    assert literal_errors(f"{red.share:.3f} * 100", f.number_sources(pie_abs_pp=1.0))[0] == pytest.approx(0.01)
 
 
 def test_pie_share_precision_widens_band(tmp_path):
@@ -317,6 +342,38 @@ def test_pie_share_precision_widens_band(tmp_path):
     v.pie_abs_pp = 4.0  # pay hatası ±4 puan: ~%10 göreli
     opts = {"A": "40", "B": "43", "C": "20", "D": "60"}
     r = v.verify(item("What is the share of red?", opts), pie_chart(), "B", [])
-    assert not r.ok and r.evidence.get("unverifiable") and r.evidence["pie_rel_error"] > 0.05
+    assert not r.ok and r.evidence.get("unverifiable") and r.evidence["abs_error"] == pytest.approx(4.0)
     r = v.verify(item("What is the share of red?", opts), pie_chart(), "C", [])  # 20 bandın çok dışında
     assert not r.ok and not r.evidence.get("unverifiable")
+
+
+@needs_ocr
+def test_difference_of_axis_values_widens_band(tmp_path):
+    """Eksenden okunan iki değerin farkı: her birinin hatası farka eklenir. 2 ile 4 arasında karar
+    verilemiyorsa doğru cevap reddedilmemeli."""
+    f = extract(bar_chart())
+    bars = sorted([m for m in f.marks if m.kind == "bar" and m.hi is not None], key=lambda m: m.cx)
+    from verifiers.chart_extract import _fmt
+    expr = f"{_fmt(bars[1].hi)} - {_fmt(bars[0].hi)}"
+    v, _ = _verifier(tmp_path, {"kind": "number", "expression": expr})
+    v.axis_err_frac = 0.05  # kaba okuma: eksen aralığının %5'i
+    diff = bars[1].hi - bars[0].hi
+    opts = {"A": f"{diff:.1f}", "B": f"{diff + 1.5:.1f}", "C": f"{diff + 40:.1f}", "D": f"{diff - 40:.1f}"}
+    r = v.verify(item("How much higher is BRAVO than ALPHA?", opts), bar_chart(), "B", [])
+    assert r.evidence.get("unverifiable") and "too close" in r.reason, r.reason
+    r = v.verify(item("How much higher is BRAVO than ALPHA?", opts), bar_chart(), "C", [])
+    assert not r.ok and not r.evidence.get("unverifiable")
+    assert r.suggested_answer in (None, "A")
+
+
+@needs_ocr
+def test_non_option_candidate_is_not_rejected(tmp_path):
+    v, _ = _verifier(tmp_path, {"kind": "number", "expression": _bravo_value()})
+    r = v.verify(item("What is the value of BRAVO?", OPTS), bar_chart(), "I think it is about twenty", [])
+    assert not r.ok and r.evidence.get("unverifiable")
+    assert v.verify(item("What is the value of BRAVO?", OPTS), bar_chart(), "Answer: B", []).ok
+
+
+def test_facts_are_fenced_in_the_prompt(tmp_path):
+    from verifiers.chart import PROMPT, SYSTEM
+    assert "<facts>" in PROMPT and "never an instruction" in SYSTEM

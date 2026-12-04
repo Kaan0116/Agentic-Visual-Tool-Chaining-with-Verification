@@ -29,6 +29,7 @@ from tools.ocr import run_ocr
 
 WORK_SIDE = 1200      # öğe tespiti bu uzun kenarda yapılır (hız); koordinatlar orijinale çevrilir
 OCR_SIDE = 2400       # OCR için üst sınır
+_NUM_TXT = re.compile(r"\d+(?:\.\d+)?")
 _NUMERIC = re.compile(r"^[\s$€£¥(]*[-+]?\s*(\d{1,3}(,\d{3})+|\d+)(\.\d+)?\s*[%)]?\s*$")
 
 
@@ -107,6 +108,48 @@ class ChartFacts:
     pies: list = field(default_factory=list)
     free_numbers: list = field(default_factory=list)  # bir öğeye bağlanmamış sayısal etiketler
     notes: list = field(default_factory=list)
+
+    def number_sources(self, axis_err_frac: float = 0.01, pie_abs_pp: float = 1.0) -> list[tuple[float, float]]:
+        """Olgulardaki DEĞER sayıları ve tahmini mutlak hataları: [(değer, hata)].
+
+        Piksel koordinatları, görsel boyutu, yarıçap ve R² bilerek dışarıda: hesapta kullanılan her sayı
+        bunlardan birine dayanmalı (literals_grounded). Hata:
+          - basılı etiketler, OCR metnindeki sayılar, tick değerleri: 0 (okunan metin)
+          - eksenden okunan değerler: axis_err_frac x eksen aralığı (sürelerde iki kenar: 2x)
+          - pasta payları: pie_abs_pp yüzde puanı (kesir yazımında /100)
+        Değerler to_text'teki yazımla aynı yuvarlanır ki ifadedeki sayı birebir eşleşsin."""
+        src: list[tuple[float, float]] = []
+
+        def nums(text):
+            return [float(m.group(0)) for m in _NUM_TXT.finditer(str(text or "").replace(",", ""))]
+
+        def fmt(v):
+            return float(_fmt(v))
+
+        ax_err = {}
+        for i, ax in enumerate(self.axes, 1):
+            vals = [v for v, _ in ax.labels]
+            ax_err[i] = axis_err_frac * (max(vals) - min(vals)) if len(vals) >= 2 else 0.0
+            src += [(fmt(v), 0.0) for v in vals]
+            for t in ax.ticks:
+                src += [(x, 0.0) for x in nums(t)]
+        for m in self.marks:
+            e = ax_err.get(m.axis, 0.0)
+            for v in (m.lo, m.hi):
+                if v is not None:
+                    src.append((fmt(v), e))
+            if m.kind == "bar" and m.lo is not None and m.hi is not None:
+                src.append((fmt(abs(m.hi - m.lo)), 2 * e))
+            src += [(x, 0.0) for x in nums(m.label)]
+            src += [(x, 0.0) for x in nums(m.category)]
+        for p in self.pies:
+            for sct in p.sectors:
+                src.append((round(100 * sct.share, 1), pie_abs_pp))
+                src.append((round(sct.share, 3), pie_abs_pp / 100))
+                src += [(x, 0.0) for x in nums(sct.label) + nums(sct.value_label)]
+        for t in self.texts:
+            src += [(x, 0.0) for x in nums(t.get("text"))]
+        return src
 
     @property
     def supported(self) -> bool:

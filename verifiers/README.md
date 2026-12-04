@@ -37,40 +37,46 @@ Diğer modüller:
 
 ## OCR verifier (`ocr.py`)
 
-Aday metin görselde bağımsız olarak okunabiliyor mu?
+Aday metin, sorunun işaret ettiği yerde, verifier'ın kendi OCR'ıyla okunabiliyor mu?
 
 **Okumalar:** tüm görsel + ajanın kırptığı bölgeler (trace'teki crop/resize adımları orijinal
 koordinata çevrilir). Ajanın flip/rotate adımları ve sorudaki "mirrored" ipucu uygulanır. Her bölge iki
-ön işlemeyle okunur: (a) büyütme + adaptive threshold, (b) CLAHE. Bu okumalar adayı birebir bulamazsa
-LLM'e **soruya göre** bölge sorulur (aday gösterilmez), o bölge kesilip aynı şekilde okunur.
+ön işlemeyle okunur: (a) büyütme + adaptive threshold, (b) CLAHE. Ayrıca LLM'e **soruya göre** bölge
+sorulur (aday gösterilmez), o bölge kesilip aynı şekilde okunur. Okumalar ajanın VLM'inden bağımsızdır
+ama birbirlerinden değil (aynı pikseller).
 
 **Karar:**
 
 | Durum | Sonuç |
 |---|---|
-| Bir okuma adayı birebir içeriyor (adayın uzunluğu ≥ 2) | onay |
-| En az iki güvenli okuma (OCR güveni ≥ 0.8) aynı farklı metni gösteriyor | ret + öneri |
-| Yakın ama birebir olmayan okuma, tek karakterlik cevap, ya da hiçbir benzer metin yok | doğrulanamadı |
+| Aday, LLM'in gösterdiği bölgede bütün kelime/sayı olarak okunuyor (ya da tüm görselde bulunan kutusu o bölgenin içinde) | onay |
+| Aday görselde var ama o bölgede değil (yanlış satır olabilir); ya da konumsal soruda ("üçüncü satır") bölgede başka satır da var | doğrulanamadı |
+| En az iki güvenli okuma (OCR güveni ≥ 0.8) adaydan harf/rakam olarak farklı aynı metni gösteriyor | ret + öneri |
+| Yakın ama birebir olmayan okuma, başka bir kelimenin parçası ("2012" içinde "12"), tek karakterlik cevap, ya da hiçbir benzer metin yok | doğrulanamadı |
 
-**Ön ölçüm** (50 OCR item'ı, trace yok, bölge adımı Haiku 5.5;
-`experiments/verifier_check/ocr_gold_check.py`):
+- Noktalama, tire türü ve aksan farkı ("2019–2020" / "2019-2020") ret sebebi değildir.
+- LLM bölgesi kapalıysa (`llm_region: false`) OCR verifier hiç onay vermez: metnin görselde bir yerde
+  geçmesi cevap olduğunu göstermez.
+
+**Ön ölçüm** (50 OCR item'ı, trace yok, bölge adımı Haiku 5.5; ayrıntı
+`experiments/verifier_check/RESULTS.md`):
 
 | Aday | Onay | Ret | Doğrulanamadı |
 |---|---:|---:|---:|
-| Gold cevap | 5 | **0** | 45 |
-| Bir karakteri bozulmuş cevap | **0** | 1 (gold'u önerdi) | 49 |
+| Gold | 4 | **0** | 46 |
+| Bozuk / kısaltılmış / uzatılmış (150) | **0** | 2 | 148 |
+| Görseldeki başka metin (28) | **1** | 0 | 27 |
 
-- Yanlış onay ve yanlış ret yok.
-- Kapsam düşük (%10). VTC-Bench OCR görselleri bilerek zor (ayna, döndürülmüş, eğri, çok küçük yazı)
+- Kapsam düşük (%8). VTC-Bench OCR görselleri bilerek zor (ayna, döndürülmüş, eğri, çok küçük yazı)
   ve OCR motoru bunların çoğunu okuyamıyor.
-- Ara sürümlerden öğrenilen: "yakın eşleşmeyi gürültü say, onayla" kuralı yanlış onayların 4/5'ini
-  üretiyordu. Bu kural kaldırıldı.
-- Maliyet: doğrulama başına ~$0.0002 (Haiku), en fazla 1 LLM çağrısı.
+- Gözden geçirmede bulunan iki yanlış onay türü düzeltildi: alt dize eşleşmesi ("6980" yerine "698")
+  ve görseldeki başka bir satırı onaylamak (28'de 9'dan 1'e).
+- Maliyet: doğrulama başına ~$0.0002 (Haiku), 1 LLM çağrısı. OCR sonuçları görsel başına önbellekte.
 
 **İsteğe bağlı LLM okuyucu** (`verifiers.ocr.llm_read`, varsayılan kapalı): yukarıdaki okumalar sonuç
 vermezse LLM bulunan bölgeyi iki farklı kırpımda okur (sıkı; %50 geniş + CLAHE). İki okuma aynı değilse
-doğrulanamadı; aynıysa adayla eşleşme onay, farklılık ret + öneri. Aynı 50 item'da: gold 9 onay /
-**5 ret**, bozuk 0 onay / 11 ret. Kapsam artıyor ama yanlış ret de geliyor ve ajanın VLM'inden
+doğrulanamadı; aynıysa adayla (bütün kelime) eşleşme onay, farklılık ret + öneri. Aynı 50 item'da:
+gold 8 onay / **5 ret**, yanlış adaylar 1 onay / 42 ret (178 adaydan). Kapsam artıyor ama yanlış ret de geliyor ve ajanın VLM'inden
 bağımsız değil; bu yüzden varsayılan kapalı, ablation kolu olarak ölçülür
 (`experiments/verifier_check/RESULTS.md`).
 
@@ -91,18 +97,30 @@ bağımsız:
    ifade yazar. İfade `safe_math` ile hesaplanır. İfadedeki her sayı olgularda geçmeli (%1 pay); model
    dünya bilgisinden sayı ekleyemez.
 
-**Karar** (tolerans `verifiers.chart.rel_tol`, varsayılan %5; yüzde/oran birimi otomatik eşlenir):
+**Karar.** Bant = en az %5 (`rel_tol`), ama okuma hatası daha büyükse o. Okuma hatası her sayı için
+ayrı tahmin edilir ve ifade üzerinden yayılır:
 
-| Hesaplanan değerin tolerans bandında | Sonuç |
+- eksenden okunan değer: eksen aralığının %1'i (`axis_err_frac`);
+- pasta payı: ±1 yüzde puanı (`pie_abs_pp`);
+- basılı etiket ve OCR metni: 0.
+
+Böylece 52 - 48 gibi farklarda bant doğru genişler. Yüzde/oran birimi şıklara göre eşlenir; iki yönde de
+uyuyorsa belirsiz sayılır.
+
+| Hesaplanan değerin bandında | Sonuç |
 |---|---|
 | Yalnızca ajanın şıkkı | onay |
-| Ajanın şıkkı yok, başka şık(lar) var | ret + en yakın şık önerisi |
-| Birden çok şık (şıklar okuma hassasiyetinden yakın) | doğrulanamadı |
-| Hiçbir şık; ya da olgular yetersiz / desteklenmeyen grafik | doğrulanamadı |
+| Ajanın şıkkı yok, tek bir başka şık var | ret + o şık önerilir |
+| Ajanın şıkkı yok, birden çok başka şık var | ret, öneri yok (makul şıklar listelenir) |
+| Ajanın şıkkı ve başka şık(lar) | doğrulanamadı (şıklar okuma hassasiyetinden yakın) |
+| Hiçbir şık; aday bir şık değil; olgular yetersiz; desteklenmeyen grafik; hesap hatası | doğrulanamadı |
+| Etiket cevabı ("hangisi en yüksek?") ajanınkinden farklı | doğrulanamadı (asla ret: yakın değerler ayırt edilemez) |
 
-- **Pasta payları:** alan ölçümünün hatası mutlak ~1 yüzde puanı (`pie_abs_pp`). İfadede kullanılan her pay
-  için bant `pie_abs_pp / pay` kadar genişler; küçük dilimlerde bu %5'ten büyüktür. Bu kural chart_5'teki
-  yanlış reddi giderdi (gerçek %8, ölçülen %7.2).
+- **Pasta payları:** küçük dilimlerde ±1 puan %5'ten büyüktür. Bu kural chart_5'teki yanlış reddi giderdi
+  (gerçek %8, ölçülen %7.2).
+- **Hesap güvenliği:** ifadedeki her sayı olgulardaki bir DEĞERE dayanmalı (piksel koordinatı, görsel
+  boyutu sayılmaz); yalnızca düz ondalık yazım (`1e3`, `0x10` reddedilir); ara sonuçlar sınırlı.
+- **İstem:** olgular `<facts>` içinde verilir; grafikteki yazılar talimat sayılmaz.
 - **Sayım soruları** ("how many", "count", "number of") ve makul bir öğe sayısı: yalnızca birebir eşleşme
   onaylar, uyuşmazlık doğrulanamadı olur (CV sayımı üst üste binen öğeleri kaçırabilir).
 
@@ -115,7 +133,7 @@ bağımsız:
 | Aday | Onay | Ret | Doğrulanamadı |
 |---|---:|---:|---:|
 | Gold şık | 5 | **0** | 95 |
-| En yakın yanlış şık | **0** | 6 | 94 |
+| En yakın yanlış şık | **0** | 7 | 93 |
 
 - Retlerin 4'ünde gold şık önerildi; gold olmayan şık hiç önerilmedi.
 - Olgu çıkarılabilen grafik: 86/100 (ilk sürümde 57). Doğrulanamayanların çoğunda (66) olgular sorunun
@@ -133,6 +151,7 @@ verifiers:
   chart:
     rel_tol: 0.05
     pie_abs_pp: 1.0      # pasta payı ölçüm hatası (yüzde puanı)
+    axis_err_frac: 0.01  # eksenden okunan değerin hatası (eksen aralığının oranı)
 ```
 
 ## Test
@@ -145,6 +164,11 @@ Testler API çağırmaz (LLM adımları mock).
 
 ## Açık işler
 
+- **Eşikler bu 150 item'da ayarlandı:** Hafta 5 ölçümü ayarlamada kullanılmamış item'larda yapılmalı.
+- **"Doğrulanamadı" ret değildir:** `verifiers.base.is_unverifiable(vr)` ile ayırt edin. A'nın demosu
+  şu an bunu kırmızı "RED" olarak gösteriyor; B'nin eval'i "verifier hayır dedi" sayımına katmamalı.
+  Verifier içindeki beklenmeyen bir hata loop'ta `planner_stop` + `step.error="verifier_error"` olur;
+  ayrı sayılmalı.
 - **Hafta 5 ölçümü:** B'nin dev bölmesinde gerçek ajan trace'leriyle doğru onay / yanlış onay /
   doğru ret / yanlış ret oranları. `confident` ve `rel_tol` buna göre ayarlanacak.
 - **Chart kapsamı:** sonraki darboğaz algı değil, olguların soruya yetmemesi (seri/lejant eşleştirme,

@@ -1,6 +1,7 @@
 """Araçların ortak yardımcıları. `_` ile başladığı için registry bu modülü taramaz."""
 from __future__ import annotations
 
+import unicodedata
 from typing import Optional
 
 import cv2
@@ -49,15 +50,28 @@ def as_bgr(img: np.ndarray) -> np.ndarray:
 
 
 def is_binary(img: np.ndarray) -> bool:
-    if img.ndim != 2:
+    """Tek kanallı ve yalnızca 0/255 değerli mi? Tüm pikseller denetlenir (örnekleme kenar yumuşatmalı
+    pikselleri kaçırıp gri bir görseli maske sanıyordu)."""
+    if img.ndim != 2 or img.dtype != np.uint8:
         return False
-    vals = np.unique(img[:: max(1, img.shape[0] // 200), :: max(1, img.shape[1] // 200)])
-    return len(vals) <= 2 and set(vals.tolist()) <= {0, 255}
+    return int(np.count_nonzero((img != 0) & (img != 255))) == 0
+
+
+def _border_white_fraction(mask: np.ndarray) -> float:
+    b = np.concatenate([mask[0], mask[-1], mask[:, 0], mask[:, -1]])
+    return float((b > 0).mean())
 
 
 def ensure_binary(img: np.ndarray) -> tuple[np.ndarray, Optional[str]]:
-    """İkili (0/255 tek kanal) görsel döndür. Otomatik eşiklendiyse açıklama notu da döner."""
+    """İkili (0/255 tek kanal) görsel döndür; nesneler beyaz (ön plan). Gerekirse açıklama notu da döner.
+
+    Zaten ikili bir görsel, beyaz çoğunluktaysa VE kenarları da çoğunlukla beyazsa (beyaz arka plan üzerinde
+    siyah nesneler, ör. gri görsele çevrilmiş siyah-beyaz çizim) ters çevrilir. Kenar şartı, görüntünün
+    ortasını kaplayan tek büyük nesneyi ters çevirmeyi önler."""
     if is_binary(img):
+        if float((img > 0).mean()) > 0.5 and _border_white_fraction(img) > 0.5:
+            return cv2.bitwise_not(img), ("input looked like dark objects on a white background, inverted so "
+                                          "the objects are foreground")
         return img, None
     gray = as_gray(img)
     t, out = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
@@ -113,6 +127,9 @@ def put_label(img: np.ndarray, text: str, org: tuple[int, int], color=(0, 0, 255
     scale = max(0.35, min(img.shape[:2]) / 900)
     thick = max(1, int(round(scale * 2)))
     x, y = int(org[0]), int(max(org[1], 10))
+    # OpenCV'nin Hershey fontu yalnızca ASCII çizer; diğer karakterler "?" olurdu. Aksanları at, kalanı "*".
+    text = "".join(ch if ch.isascii() else ("*" if not unicodedata.combining(ch) else "")
+                   for ch in unicodedata.normalize("NFKD", str(text)))
     cv2.putText(img, text, (x, y), cv2.FONT_HERSHEY_SIMPLEX, scale, (255, 255, 255), thick + 2, cv2.LINE_AA)
     cv2.putText(img, text, (x, y), cv2.FONT_HERSHEY_SIMPLEX, scale, color, thick, cv2.LINE_AA)
 

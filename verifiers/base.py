@@ -26,11 +26,14 @@ try:  # Kişi B'nin normalizasyonu (eval/normalize.py). Gelene kadar aşağıdak
 except ImportError:  # pragma: no cover - dosya henüz yok
     _external_normalize = None
 
-__all__ = ["Item", "Verifier", "VerifyResult", "normalize_answer", "parse_number", "numbers_close",
+__all__ = ["Item", "Verifier", "VerifyResult", "is_unverifiable", "normalize_answer", "parse_number", "numbers_close",
            "edit_distance", "text_similarity", "option_text", "closest_option", "is_option_letter",
            "unverifiable", "verifier_config", "verifier_llm"]
 
-_LETTER = re.compile(r"^\s*[\(\[]?\s*([A-Da-d])\s*[\)\]\.:]?\s*(?:$|[\s\.:].*)", re.S)
+# Şık harfi: "B", "(b)", "B.", "B) 12", "Answer: B", "The answer is B". "A lot of..." veya "a b" DEĞİL:
+# harften sonra ya metin biter ya da ) ] . : gelir.
+_LETTER = re.compile(r"^\s*(?:(?:the\s+)?(?:final\s+)?answer\s*(?:is)?\s*[:：]?\s*)?"
+                     r"[\(\[]?\s*([A-Da-d])\s*(?:$|[\)\]\.:].*)", re.S | re.I)
 _NUM = re.compile(r"[-+]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|[-+]?\.\d+")
 
 
@@ -95,6 +98,11 @@ def text_similarity(a, b, ignore_spaces: bool = True) -> float:
     if not x and not y:
         return 1.0
     return 1.0 - edit_distance(x, y) / max(len(x), len(y))
+
+
+def is_unverifiable(vr) -> bool:
+    """VerifyResult "doğrulanamadı" mı? (ok=False ama ret değil.) Demo/planner/eval bunu ret saymamalı."""
+    return bool(vr is not None and not vr.ok and (vr.evidence or {}).get("unverifiable"))
 
 
 def is_option_letter(candidate, item: Item) -> Optional[str]:

@@ -5,6 +5,8 @@ Yedek: pytesseract (Tesseract sistemde kuruluysa). Motorlar ilk kullanımda bir 
 """
 from __future__ import annotations
 
+import functools
+import math
 import threading
 from typing import Optional
 
@@ -16,9 +18,14 @@ from tools._cv import as_bgr, as_gray, box_props, clamp_box, enum, num
 
 _lock = threading.Lock()
 _engines: dict = {}
+LOCK_TIMEOUT_S = 60      # zaman aşımına uğramış bir çağrı kilidi tutuyorsa sonsuza dek bekleme
+MAX_OCR_PIXELS = 12_000_000
+MAX_OCR_SIDE = 8000
 
 
+@functools.lru_cache(maxsize=1)
 def available_engines() -> list[str]:
+    """Kurulu motorlar (bir kez hesaplanır; tesseract denetimi alt süreç başlatır)."""
     out = []
     try:
         import rapidocr_onnxruntime  # noqa: F401
@@ -64,9 +71,22 @@ def _ocr_rapid(img: np.ndarray) -> list[dict]:
     return lines
 
 
-def _ocr_tesseract(img: np.ndarray, lang: str = "eng+chi_sim") -> list[dict]:
+@functools.lru_cache(maxsize=1)
+def _tesseract_lang() -> str:
+    """Kurulu dil verilerinden eng(+chi_sim). chi_sim çoğu kurulumda yok; olmayan dili istemek hata verir."""
     import pytesseract
-    d = pytesseract.image_to_data(as_gray(img), lang=lang, output_type=pytesseract.Output.DICT)
+    try:
+        have = set(pytesseract.get_languages(config=""))
+    except Exception:  # noqa: BLE001
+        return "eng"
+    langs = [l for l in ("eng", "chi_sim") if l in have]
+    return "+".join(langs) or "eng"
+
+
+def _ocr_tesseract(img: np.ndarray, lang: Optional[str] = None) -> list[dict]:
+    import pytesseract
+    d = pytesseract.image_to_data(as_gray(img), lang=lang or _tesseract_lang(),
+                                  output_type=pytesseract.Output.DICT)
     groups: dict[tuple, list[int]] = {}
     for i, word in enumerate(d["text"]):
         if word.strip() and float(d["conf"][i]) >= 0:
@@ -136,13 +156,15 @@ def run_ocr(image: np.ndarray, engine: str = "auto", upscale: float = 1.0,
     """Görseldeki metin satırları, okuma sırasında: [{"text", "conf" (0-1), "bbox": [x1,y1,x2,y2]}].
 
     bbox'lar verilen görselin piksel koordinatlarındadır (upscale geri alınır).
-    Çok küçük görseller (kısa kenar < 48 px) otomatik büyütülür.
+    Çok küçük görseller (kısa kenar < 48 px) otomatik büyütülür. Büyütme MAX_OCR_PIXELS / MAX_OCR_SIDE ile
+    sınırlıdır (8000 px'lik kırpımda upscale=4 ya da 2x5000'lik ince şerit dakikalar sürmesin).
     """
     img = image
     h, w = img.shape[:2]
     scale = float(upscale)
     if min(h, w) * scale < 48:
         scale = 48 / min(h, w)
+    scale = min(scale, math.sqrt(MAX_OCR_PIXELS / max(1, w * h)), MAX_OCR_SIDE / max(w, h))
     if scale != 1.0:
         img = cv2.resize(img, (max(1, round(w * scale)), max(1, round(h * scale))),
                          interpolation=cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA)
@@ -151,8 +173,12 @@ def run_ocr(image: np.ndarray, engine: str = "auto", upscale: float = 1.0,
         if not engs:
             raise RuntimeError("no OCR engine installed: pip install rapidocr_onnxruntime")
         engine = engs[0]
-    with _lock:  # motorlar thread-safe değil
+    if not _lock.acquire(timeout=LOCK_TIMEOUT_S):  # motorlar thread-safe değil
+        raise RuntimeError(f"OCR engine busy for more than {LOCK_TIMEOUT_S}s (a previous call may have timed out)")
+    try:
         lines = _ocr_rapid(img) if engine == "rapidocr" else _ocr_tesseract(img)
+    finally:
+        _lock.release()
     if scale != 1.0:
         for l in lines:
             l["bbox"] = [int(round(v / scale)) for v in l["bbox"]]
