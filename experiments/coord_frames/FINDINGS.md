@@ -1,4 +1,4 @@
-# Bulgular: koordinat çerçevesi deneyi (Haiku 5.5, 2026-12-04)
+# Bulgular: koordinat çerçevesi deneyi (Haiku 5.5 ve Opus 5.5, 2026-12-04)
 
 Koşu: `python -m experiments.coord_frames.run --model claude-haiku-5-5 --n-small 20 --run-id haiku_v1`.
 94 hedef × 4 kol = 376 çağrı, maliyet **$0.12**, hata 0. Hedefler: 22 büyük görselde (>1568 px) 74 metin
@@ -40,10 +40,28 @@ Görsel boyutu kontrolü: girdi token sayıları gönderilen boyutla tutarlı (�
    Fark esas olarak sıkı kutularda (crop → zoom) ortaya çıkıyor. Hangi kol seçilirse seçilsin kırpmaya
    kenar payı eklemek gerekli.
 
+## Opus 5.5 ile doğrulama
+
+`python -m experiments.coord_frames.run --n-small 20 --run-id opus_v1` (config modeli `claude-opus-5-5`,
+effort low). 376 çağrı, maliyet **$3.90**, hata 0. Ham sonuçlar: `results_opus_v1.jsonl`.
+
+| Kol | Büyük görsel: kullanılabilir kırpma | Medyan IoU | Medyan merkez hatası | Küçük görsel (kontrol) |
+|---|---:|---:|---:|---:|
+| A: bugünkü | 44/74 (%59) | 0.81 | 0.11 | 7/20 (%35) |
+| B: 0–1000 normalize | 46/74 (%62) | 0.79 | 0.11 | 4/20 (%20) |
+| **C: görülen görselin pikseli** | **49/74 (%66)** | **0.84** | **0.07** | 9/20 (%45) |
+| D: 2576 px sınırı | 44/74 (%59) | 0.81 | 0.07 | 7/20 (%35) |
+
+Eşleştirilmiş (büyük görseller): C–A 7–2, C–D 9–4, C–B 7–4. Görsel başına ortalama: A 0.59, B 0.65,
+**C 0.66**, D 0.58.
+
+**Sonuç:** C iki modelde de en iyi, ama Opus'ta fark küçük. Opus ölçeklemeyi kendi başına Haiku'dan çok
+daha iyi yapıyor. Bugünkü A'ya göre +7 puan; 7–2'lik eşleştirilmiş fark bu örneklem büyüklüğünde
+istatistiksel olarak ikna edici değil. B (normalize) küçük görsellerde iki modelde de en kötü.
+
 ## Sınırlar
 
-- Tek model (Haiku 5.5) ve tek koşu (tekrar yok). Planner `claude-opus-5-5` kullanıyorsa sonuç
-  Opus'ta doğrulanmalı (~$8.30).
+- İki model, her biri tek koşu (tekrar yok).
 - 74 büyük hedef 22 görselden geliyor; aynı görseldeki hedefler bağımsız değil. Eşleştirilmiş
   sayımlar yönü güvenilir gösteriyor ama p-değerleri iyimser olur.
 - Görev "verilen metni bul". Planner'ın asıl kullanımında (cevabı bilmeden bölge seçme) mutlak oranlar
@@ -53,6 +71,7 @@ Görsel boyutu kontrolü: girdi token sayıları gönderilen boyutla tutarlı (�
 
 - **Verifier'lar (Kişi C):** LLM'den bölge isteyen her verifier C konvansiyonunu kullanır: görseli
   bilinen boyuta küçült, o boyutta piksel iste, kodla ölçekle. Bu `verifiers/ocr.py`'ye uygulandı.
-- **Planner (Kişi A):** araç koordinatlarını C'ye geçirmek önerilir. Planner'a gösterilen boyut =
-  gönderilen boyut; executor koordinat parametrelerini ölçekler; araç çıktılarındaki kutular aynı
-  oranla geri ölçeklenir. Bu A'nın planner/executor koduna dokunur; önce Opus'ta doğrulanmalı.
+- **Planner (Kişi A):** planner Opus'ta kalacaksa C'ye geçmek isteğe bağlı ve düşük öncelikli (+7 puan,
+  zayıf kanıt). Planner Haiku'ya geçerse önemli (+19 puan). Geçiş yapılırsa: planner'a gösterilen
+  boyut = gönderilen boyut; executor koordinat parametrelerini ölçekler; araç çıktılarındaki kutular
+  aynı oranla geri ölçeklenir.

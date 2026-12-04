@@ -8,7 +8,7 @@ import pytest
 from common.types import Item
 from tests.mocks import mock_llm
 from tools.ocr import available_engines
-from verifiers.chart import ChartVerifier, best_unit_scale, literals_grounded
+from verifiers.chart import ChartVerifier, best_unit_scale, literals_grounded, pie_rel_error
 from verifiers.chart_extract import color_name, extract, find_axes, numeric_value
 from verifiers.registry import get_verifier
 
@@ -201,3 +201,122 @@ def test_several_options_in_band_reject_without_single_suggestion(tmp_path):
     r = v.verify(item("What is the value of BRAVO?", opts), bar_chart(), "C", [])
     assert not r.ok and not r.evidence.get("unverifiable")
     assert r.suggested_answer is None and "A (24.2)" in r.reason and "B (25.6)" in r.reason
+
+
+# ---------- kapsam iyileştirmeleri: tarih eksenleri, bozuk tick, çizgi takibi, sayım
+
+def test_date_ordinal():
+    from verifiers.chart_extract import date_ordinal
+    a, b = date_ordinal("2017.10"), date_ordinal("2017.9")
+    assert a[1] == "month" and a[0] - b[0] == 1  # "2017.10" sayı olarak 2017.1 değil, Ekim
+    assert date_ordinal("2018-01")[0] - date_ordinal("2017.12")[0] == 1
+    assert date_ordinal("2017年5月")[1] == "month"
+    assert date_ordinal("3/15")[1] == "day" and date_ordinal("May")[1] == "month"
+    assert date_ordinal("2015") is None and date_ordinal("Total") is None  # düz yıl sayısal kalır
+
+
+def test_tokens_split_glued_and_noisy_ticks():
+    from verifiers.chart_extract import _tokens, split_tick_lines
+    assert [t[0] for t in _tokens("2018.32018.42018.5")] == ["2018.3", "2018.4", "2018.5"]
+    assert [t[0] for t in _tokens("~2017.6 2017.7")] == ["2017.6", "2017.7"]
+    assert _tokens("Total 12") is None
+    parts = split_tick_lines([{"text": "0 50 100", "conf": 0.9, "bbox": [0, 0, 80, 10]}])
+    assert [p["text"] for p in parts] == ["0", "50", "100"] and parts[0]["bbox"][2] < parts[2]["bbox"][0]
+
+
+def test_find_axes_drops_one_misread_label():
+    """OCR "1,500"ü "1540" okursa eksen tümden kaybolmamalı (chart_61)."""
+    vals = [(0, 400), (500, 300), (1000, 200), (1540, 100), (2000, 0)]
+    nums = [{"text": str(v), "value": v, "bbox": [40, y - 8, 70, y + 8]} for v, y in vals]
+    axes = find_axes(nums, 800, 500)
+    assert len(axes) == 1 and axes[0].dropped == ["1540"] and axes[0].value(100) == pytest.approx(1500)
+
+
+def gantt_chart():
+    """Yatay tarih ekseni (2020.1 ... 2020.7), üç görev çubuğu: 1->3 ay, 2->6, 4->5."""
+    img = np.full((420, 900, 3), 255, np.uint8)
+    x0, step = 150, 110
+
+    def xpix(m):  # m: 2020.1'den bu yana ay
+        return x0 + step * m
+
+    for m in range(7):
+        cv2.putText(img, f"2020.{m + 1}", (int(xpix(m)) - 32, 390), FONT, 0.6, (40, 40, 40), 2, cv2.LINE_AA)
+    for i, (a, b, name) in enumerate([(0, 2, "PLAN"), (1, 5, "BUILD"), (3, 4, "TEST")]):
+        y = 80 + i * 90
+        cv2.rectangle(img, (int(xpix(a)), y), (int(xpix(b)), y + 40), (90, 200, 90), -1)
+        cv2.putText(img, name, (20, y + 30), FONT, 0.8, (30, 30, 30), 2, cv2.LINE_AA)
+    return img
+
+
+@needs_ocr
+def test_gantt_durations_from_date_axis():
+    f = extract(gantt_chart())
+    assert any(a.unit == "month" for a in f.axes)
+    bars = {m.category: m for m in f.marks if m.kind == "bar" and m.hi is not None}
+    assert set(bars) >= {"PLAN", "BUILD", "TEST"}
+    assert abs(bars["BUILD"].hi - bars["BUILD"].lo) == pytest.approx(4, abs=0.25)
+    assert abs(bars["TEST"].hi - bars["TEST"].lo) == pytest.approx(1, abs=0.25)
+    assert "duration" in f.to_text()
+
+
+def line_chart():
+    """İşaretçisiz çizgi: kategoriler A..E, değerler 10, 30, 20, 40, 35 (eksen 0-50)."""
+    img = np.full((480, 760, 3), 255, np.uint8)
+    y0, y1 = 400, 100
+
+    def ypix(v):
+        return int(round(y0 - (y0 - y1) * v / 50))
+
+    for v in range(0, 51, 10):
+        cv2.putText(img, str(v), (40 if v < 10 else 28, ypix(v) + 8), FONT, 0.7, (60, 60, 60), 2, cv2.LINE_AA)
+    xs = [160 + 120 * i for i in range(5)]
+    vals = [10, 30, 20, 40, 35]
+    for i in range(4):
+        cv2.line(img, (xs[i], ypix(vals[i])), (xs[i + 1], ypix(vals[i + 1])), (200, 60, 30), 3, cv2.LINE_AA)
+    for x, c in zip(xs, "ABCDE"):
+        cv2.putText(img, f"Q{c}", (x - 14, 440), FONT, 0.8, (30, 30, 30), 2, cv2.LINE_AA)
+    return img, dict(zip([f"Q{c}" for c in "ABCDE"], vals))
+
+
+@needs_ocr
+def test_line_without_markers_is_traced():
+    img, truth = line_chart()
+    f = extract(img)
+    traced = {m.category: m.hi for m in f.marks if m.kind == "line"}
+    assert len(traced) >= 4
+    for cat, v in traced.items():
+        assert v == pytest.approx(truth[cat], abs=1.5), cat
+    assert "Line values" in f.to_text()
+
+
+def test_count_mode_confirms_but_never_rejects(tmp_path):
+    img = np.full((300, 400, 3), 255, np.uint8)
+    for x in (60, 140, 220, 300):
+        cv2.circle(img, (x, 150), 9, (40, 40, 220), -1)  # 4 kırmızı nokta
+    opts = {"A": "3", "B": "4", "C": "5", "D": "6"}
+    v, _ = _verifier(tmp_path, {"kind": "number", "expression": "4"})
+    assert v.verify(item("How many red points are there?", opts), img, "B", []).ok
+    r = v.verify(item("How many red points are there?", opts), img, "C", [])
+    assert not r.ok and r.evidence.get("unverifiable") and r.evidence.get("count_mode")
+
+
+def test_pie_rel_error_scales_with_small_shares():
+    from types import SimpleNamespace as NS
+    pies = [NS(sectors=[NS(share=0.072), NS(share=0.6), NS(share=0.328)])]
+    assert pie_rel_error("7.2", pies, 1.0) == pytest.approx(1 / 7.2)          # chart_5: küçük dilim
+    assert pie_rel_error("0.072 * 100", pies, 1.0) == pytest.approx(1 / 7.2)  # oran yazımı da eşleşir
+    assert pie_rel_error("60.0 / 32.8", pies, 1.0) == pytest.approx(1 / 60 + 1 / 32.8)
+    assert pie_rel_error("1406", pies, 1.0) == 0.0                            # pasta dışı sayı
+
+
+def test_pie_share_precision_widens_band(tmp_path):
+    f = extract(pie_chart())
+    red = next(s for s in f.pies[0].sectors if s.color == "red")
+    v, _ = _verifier(tmp_path, {"kind": "number", "expression": f"{100 * red.share:.1f}"})
+    v.pie_abs_pp = 4.0  # pay hatası ±4 puan: ~%10 göreli
+    opts = {"A": "40", "B": "43", "C": "20", "D": "60"}
+    r = v.verify(item("What is the share of red?", opts), pie_chart(), "B", [])
+    assert not r.ok and r.evidence.get("unverifiable") and r.evidence["pie_rel_error"] > 0.05
+    r = v.verify(item("What is the share of red?", opts), pie_chart(), "C", [])  # 20 bandın çok dışında
+    assert not r.ok and not r.evidence.get("unverifiable")

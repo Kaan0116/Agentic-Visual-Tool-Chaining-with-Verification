@@ -13,10 +13,14 @@ Karar (şıklı sorular; tolerans config: verifiers.chart.rel_tol, varsayılan %
   - ajanın şıkkı bandın dışında, birden çok şık içinde                          -> ok=False, öneri yok (liste)
   - bantta birden çok şık var (şıklar okuma hassasiyetimizden daha yakın)        -> unverifiable
   - hiçbir şık bantta değil / olgular yetersiz / desteklenmeyen grafik / hata    -> unverifiable
+Pasta paylarından hesaplanan değerlerde bant, payın mutlak ölçüm hatasına göre genişler
+(verifiers.chart.pie_abs_pp, varsayılan 1 yüzde puanı; bkz. pie_rel_error).
 Yüzde/oran birimi farkı (12.8 ile 0.128) şıklara göre otomatik düzeltilir.
+Sayım soruları ("how many", "count", "number of"): yalnızca birebir eşleşme onaylar, uyuşmazlık
+doğrulanamadı olur (CV sayımı üst üste binen öğeleri kaçırabilir; asla ret).
 
-Desteklenen grafikler: dikey/yatay çubuk (yığılmış ve şelale dahil), işaretçili çizgi, pasta/halka, veri
-etiketi basılı her grafik. Desteklenmeyenler: işaretçisiz çizgi, 3B, logaritmik eksen, harita, radar,
+Desteklenen grafikler: dikey/yatay çubuk (yığılmış, şelale, Gantt), çizgi (işaretçili ya da düz), pasta/halka, veri
+etiketi basılı her grafik. Desteklenmeyenler: 3B, logaritmik eksen, harita, radar,
 dağılım, ısı haritası. Bunlarda "doğrulanamadı" döner; loop bunu ret saymaz.
 """
 from __future__ import annotations
@@ -81,6 +85,31 @@ def literals_grounded(expr: str, facts_text: str, n_items: int, rel: float = 0.0
     return not bad, bad
 
 
+_COUNT_Q = re.compile(r"\bhow many\b|\bcount\b|\bnumber of\b", re.I)
+
+
+def is_count_question(q: str) -> bool:
+    return bool(_COUNT_Q.search(q or ""))
+
+
+def pie_rel_error(expr: str, pies, abs_pp: float) -> float:
+    """İfadede kullanılan pasta payları için göreli hata tahmini.
+
+    Dilim payı alan ölçümünden gelir; hassasiyeti mutlak olarak ~1 yüzde puanı (kenar yumuşatma, etiket
+    çizgileri, halka deliği). Küçük bir dilimde bu, %5 bandından çok daha büyük bir göreli hatadır
+    (chart_5: gerçek %8, ölçülen %7.2). Kullanılan her pay için abs_pp / pay eklenir (çarpım/bölüm için
+    birinci dereceden hata; toplamda fazla tahmin eder, yani daha az ret, güvenli taraf)."""
+    shares = [100.0 * s.share for p in pies for s in p.sectors if s.share > 0]
+    err = 0.0
+    for x in number_literals(expr):
+        x = abs(x)
+        for pct in shares:
+            if abs(x - pct) <= max(0.06, 0.005 * pct) or abs(100 * x - pct) <= max(0.06, 0.005 * pct):
+                err += abs_pp / max(pct, abs_pp)
+                break
+    return err
+
+
 def option_values(options: dict) -> Optional[dict]:
     vals = {k: parse_number(v) for k, v in options.items()}
     return vals if vals and all(v is not None for v in vals.values()) else None
@@ -99,6 +128,7 @@ class ChartVerifier(Verifier):
     def __init__(self, rel_tol: Optional[float] = None, llm=None):
         vcfg = _verifier_config("chart")
         self.rel_tol = float(rel_tol if rel_tol is not None else vcfg.get("rel_tol", 0.05))
+        self.pie_abs_pp = float(vcfg.get("pie_abs_pp", 1.0))
         self._llm = llm
 
     def _get_llm(self):
@@ -140,20 +170,39 @@ class ChartVerifier(Verifier):
         except UnsafeExpression as e:
             return unverifiable(f"could not evaluate {expr!r}: {e}", **ev)
         ev.update(expression=expr, computed=v)
+        pie_err = pie_rel_error(expr, facts.pies, self.pie_abs_pp)
+        if pie_err > 0:
+            ev["pie_rel_error"] = round(pie_err, 4)
+        # Sayım modu yalnızca makul bir öğe sayısı için: "number of visitors" gibi sorularda 3821 bir
+        # sayım değil, okunan bir değerdir ve normal bantla karşılaştırılır.
+        if is_count_question(item.question) and float(v).is_integer() and 0 <= v <= max(12, n_items):
+            return self._decide_count(item, candidate, int(v), ev)
         return self._decide_number(item, candidate, v, ev)
 
     # ------------------------------------------------------------ kararlar
+    def _decide_count(self, item: Item, candidate: str, n: int, ev: dict) -> VerifyResult:
+        """Sayım soruları: CV sayımı üst üste binen/küçük öğeleri kaçırabilir. Birebir eşleşme onaylar,
+        uyuşmazlık reddetmez (doğrulanamadı)."""
+        ev["count_mode"] = True
+        c = parse_number(option_text(candidate, item))
+        if c is not None and int(c) == n and float(c).is_integer():
+            return VerifyResult(ok=True, evidence=ev, reason=f"independently counted {n} in the chart")
+        return unverifiable(f"independently counted {n}, the answer says {option_text(candidate, item)!r}; "
+                            f"computer-vision counts can miss overlapping items, so this is not a rejection", **ev)
+
     def _decide_number(self, item: Item, candidate: str, v: float, ev: dict) -> VerifyResult:
         opts = (item.meta or {}).get("options") or {}
         vals = option_values(opts)
+        tol = max(self.rel_tol, ev.get("pie_rel_error", 0.0))
+        ev["tolerance"] = round(tol, 4)
         if not vals:  # şıksız (veya sayısal olmayan şıklı) soru: yalnızca onay ya da doğrulanamadı
             c = parse_number(option_text(candidate, item))
-            if c is not None and math.isclose(c, v, rel_tol=self.rel_tol, abs_tol=1e-9):
+            if c is not None and math.isclose(c, v, rel_tol=tol, abs_tol=1e-9):
                 return VerifyResult(ok=True, evidence=ev, reason=f"recomputed {v:.4g} from the chart matches {c:g}")
             return unverifiable(f"recomputed {v:.4g} from the chart; cannot confirm {candidate!r}", **ev)
         scale = best_unit_scale(v, vals)
         v2 = v * scale
-        band = self.rel_tol * max(abs(v2), 1e-9)
+        band = tol * max(abs(v2), 1e-9)
         inband = sorted((k for k, o in vals.items() if abs(o - v2) <= band), key=lambda k: abs(vals[k] - v2))
         cand = is_option_letter(candidate, item)
         if cand is None:  # aday şık metni olarak yazılmış olabilir ("12.8")
@@ -163,16 +212,16 @@ class ChartVerifier(Verifier):
         shown = f"{v2:.4g}" + (f" (= {v:.4g} x {scale:g})" if scale != 1 else "")
         if not inband:
             return unverifiable(f"recomputed {shown} from the chart, which matches no option within "
-                                f"{100 * self.rel_tol:.0f}%", **ev)
+                                f"{100 * tol:.0f}%", **ev)
         if cand in inband and len(inband) == 1:
             return VerifyResult(ok=True, evidence=ev,
                                 reason=f"recomputed {shown} from the chart; only option {cand} ({opts[cand]}) is within "
-                                       f"{100 * self.rel_tol:.0f}%")
+                                       f"{100 * tol:.0f}%")
         if cand in inband:
             return unverifiable(f"recomputed {shown}; options {', '.join(inband)} are all within "
-                                f"{100 * self.rel_tol:.0f}%, too close to tell apart from the chart", **ev)
+                                f"{100 * tol:.0f}%, too close to tell apart from the chart", **ev)
         base = (f"recomputed {shown} from values read off the chart ({ev.get('expression')}); your option {cand} "
-                f"({opts.get(cand, candidate)}) is more than {100 * self.rel_tol:.0f}% away")
+                f"({opts.get(cand, candidate)}) is more than {100 * tol:.0f}% away")
         if len(inband) == 1:
             best = inband[0]
             return VerifyResult(ok=False, evidence=ev, suggested_answer=best,
@@ -181,7 +230,7 @@ class ChartVerifier(Verifier):
         # durumda gold değildi). Makul şıkları listele, öneri verme.
         plausible = ", ".join(f"{k} ({opts[k]})" for k in inband)
         return VerifyResult(ok=False, evidence=ev,
-                            reason=f"{base}; options within {100 * self.rel_tol:.0f}%: {plausible}. Re-read the "
+                            reason=f"{base}; options within {100 * tol:.0f}%: {plausible}. Re-read the "
                                    f"chart values precisely to choose between them")
 
     def _decide_label(self, item: Item, candidate: str, label: str, facts, ev: dict) -> VerifyResult:

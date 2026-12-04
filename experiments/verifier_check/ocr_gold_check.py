@@ -69,6 +69,7 @@ def main():
     ap.add_argument("--no-llm", action="store_true", help="LLM bölge adımını kapat")
     ap.add_argument("--llm-model", default=None, help="bölge adımı için model (varsayılan: config)")
     ap.add_argument("--tag", default=None, help="çıktı dosyası eki")
+    ap.add_argument("--llm-read", action="store_true", help="ablation: OCR karar veremezse LLM iki kırpımdan okusun")
     args = ap.parse_args()
     llm = None
     if not args.no_llm:
@@ -78,7 +79,7 @@ def main():
         if args.llm_model:
             cfg["llm"]["model"] = args.llm_model
         llm = LLM(cfg)
-    v = OCRVerifier(use_llm_region=not args.no_llm, llm=llm)
+    v = OCRVerifier(use_llm_region=not args.no_llm, llm=llm, use_llm_read=args.llm_read)
     tag = args.tag or ("nollm" if args.no_llm else f"llm_{(args.llm_model or 'config').replace('/', '_')}")
     out_path = HERE / f"ocr_gold_check_{tag}.jsonl"
     items = load_items(categories=["ocr"])

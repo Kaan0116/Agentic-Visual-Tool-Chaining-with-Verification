@@ -67,15 +67,24 @@ LLM'e **soruya göre** bölge sorulur (aday gösterilmez), o bölge kesilip ayn�
   üretiyordu. Bu kural kaldırıldı.
 - Maliyet: doğrulama başına ~$0.0002 (Haiku), en fazla 1 LLM çağrısı.
 
+**İsteğe bağlı LLM okuyucu** (`verifiers.ocr.llm_read`, varsayılan kapalı): yukarıdaki okumalar sonuç
+vermezse LLM bulunan bölgeyi iki farklı kırpımda okur (sıkı; %50 geniş + CLAHE). İki okuma aynı değilse
+doğrulanamadı; aynıysa adayla eşleşme onay, farklılık ret + öneri. Aynı 50 item'da: gold 9 onay /
+**5 ret**, bozuk 0 onay / 11 ret. Kapsam artıyor ama yanlış ret de geliyor ve ajanın VLM'inden
+bağımsız değil; bu yüzden varsayılan kapalı, ablation kolu olarak ölçülür
+(`experiments/verifier_check/RESULTS.md`).
+
 ## Chart verifier (`chart.py`, `chart_extract.py`)
 
 Grafikten değerleri bağımsız oku, soruyu yeniden hesapla. İki katmanlı ve ikisi de ajanın VLM'inden
 bağımsız:
 
 1. **Algı (yalnızca OpenCV + OCR):**
-   - eksenler: hizalı sayısal tick etiketleri, doğrusal uydurma R² ≥ 0.995
-   - çubuklar: alt/üst değer; yığılmış ve şelale dahil
-   - çizgi grafiği noktaları
+   - eksenler: hizalı sayısal tick etiketleri, doğrusal uydurma R² ≥ 0.995; OCR'ın bozduğu tek bir
+     etiket atılır; yapışık/gürültülü etiketler bölünür, okunamayan şerit 2x yeniden okunur
+   - tarih eksenleri (YYYY.M, YYYY-MM, ay adları, tam tarih): değerler ilk tick'ten itibaren ay/gün
+   - çubuklar: alt/üst değer; yığılmış, şelale ve tarih eksenli Gantt (başlangıç, bitiş, süre) dahil
+   - çizgi grafiği noktaları; işaretçisiz çizgiler kategori konumlarında renkle izlenir
    - pasta/halka dilimlerinin alan payı ve renk adları
    - basılı veri etiketleri ve kategori etiketleri
 2. **Hesap:** metin tabanlı LLM çağrısı. Görseli de ajanın cevabını da görmez; olgulardan aritmetik
@@ -91,20 +100,26 @@ bağımsız:
 | Birden çok şık (şıklar okuma hassasiyetinden yakın) | doğrulanamadı |
 | Hiçbir şık; ya da olgular yetersiz / desteklenmeyen grafik | doğrulanamadı |
 
-- **Desteklenen:** dikey/yatay çubuk (yığılmış, şelale), işaretçili çizgi, pasta/halka, basılı veri
-  etiketi olan her grafik.
-- **Desteklenmeyen** (doğrulanamadı döner): işaretçisiz çizgi, 3B, logaritmik eksen, harita, radar,
-  dağılım, ısı haritası.
+- **Pasta payları:** alan ölçümünün hatası mutlak ~1 yüzde puanı (`pie_abs_pp`). İfadede kullanılan her pay
+  için bant `pie_abs_pp / pay` kadar genişler; küçük dilimlerde bu %5'ten büyüktür. Bu kural chart_5'teki
+  yanlış reddi giderdi (gerçek %8, ölçülen %7.2).
+- **Sayım soruları** ("how many", "count", "number of") ve makul bir öğe sayısı: yalnızca birebir eşleşme
+  onaylar, uyuşmazlık doğrulanamadı olur (CV sayımı üst üste binen öğeleri kaçırabilir).
+
+- **Desteklenen:** dikey/yatay çubuk (yığılmış, şelale, Gantt), çizgi (işaretçili ya da düz), pasta/halka,
+  basılı veri etiketi olan her grafik.
+- **Desteklenmeyen** (doğrulanamadı döner): 3B, logaritmik eksen, harita, radar, dağılım, ısı haritası.
 
 **Ön ölçüm** (100 chart item'ı, hesap LLM'i Haiku 5.5; `experiments/verifier_check/RESULTS.md`):
 
 | Aday | Onay | Ret | Doğrulanamadı |
 |---|---:|---:|---:|
-| Gold şık | 2 | **0** | 98 |
+| Gold şık | 5 | **0** | 95 |
 | En yakın yanlış şık | **0** | 6 | 94 |
 
-- Gold olmayan şık hiç önerilmedi.
-- Olgu çıkarılabilen grafik: 57/100. Kalanların çoğunda olgular sorunun gerektirdiği değeri içermiyor.
+- Retlerin 4'ünde gold şık önerildi; gold olmayan şık hiç önerilmedi.
+- Olgu çıkarılabilen grafik: 86/100 (ilk sürümde 57). Doğrulanamayanların çoğunda (66) olgular sorunun
+  gerektirdiği değeri içermiyor.
 
 ## Config (`config.yaml` → `verifiers`)
 
@@ -114,8 +129,10 @@ verifiers:
   ocr:
     llm_region: true     # ucuz okumalar yetmezse LLM'den bölge iste
     confident: 0.8       # ret için gereken OCR güveni (Hafta 5'te dev kümesinde ayarlanacak)
+    llm_read: false      # ablation: LLM bölgeyi iki kırpımda okur (kapsam artar, yanlış ret de gelir)
   chart:
     rel_tol: 0.05
+    pie_abs_pp: 1.0      # pasta payı ölçüm hatası (yüzde puanı)
 ```
 
 ## Test
@@ -130,6 +147,6 @@ Testler API çağırmaz (LLM adımları mock).
 
 - **Hafta 5 ölçümü:** B'nin dev bölmesinde gerçek ajan trace'leriyle doğru onay / yanlış onay /
   doğru ret / yanlış ret oranları. `confident` ve `rel_tol` buna göre ayarlanacak.
-- **OCR kapsamı:** OCR motoru zor görsellerde yetersiz. Bölge adımına "yazıyı LLM okusun, iki farklı
-  kırpımda tutarlı mı" seçeneği eklenebilir. Ancak bu, ajanın VLM'inden bağımsızlığı azaltır; raporda
-  tartışılmalı.
+- **Chart kapsamı:** sonraki darboğaz algı değil, olguların soruya yetmemesi (seri/lejant eşleştirme,
+  alt grafikler).
+- **OCR LLM okuyucu:** ablation'da ayrı kol; yanlış ret oranı dev kümesinde yeniden ölçülmeli.

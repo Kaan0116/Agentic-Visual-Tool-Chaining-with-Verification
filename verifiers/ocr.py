@@ -207,13 +207,19 @@ def prep_clahe(img: np.ndarray) -> np.ndarray:
 
 PREPROCESSINGS = {"upscale+adaptive": prep_adaptive, "clahe": prep_clahe}
 
+READ_SYSTEM = "You read text in images. Reply with ONLY one JSON object."
+READ_PROMPT = ("Question about this image: {question}\n\nRead the exact text in the image that answers the question, "
+               "character by character as written. If the text is mirrored or rotated, give it as it reads once "
+               'corrected. Reply {{"text": "..."}}, or {{"text": null}} if you cannot read it. Do not explain.')
+
 
 # ---------------------------------------------------------------- verifier
 class OCRVerifier(Verifier):
     category = "ocr"
 
     def __init__(self, text_threshold: float = 0.8, alt_threshold: float = 0.5, min_conf: float = 0.3,
-                 confident: Optional[float] = None, use_llm_region: Optional[bool] = None, llm=None):
+                 confident: Optional[float] = None, use_llm_region: Optional[bool] = None, llm=None,
+                 use_llm_read: Optional[bool] = None):
         vcfg = _verifier_config("ocr")
         self.text_threshold = text_threshold  # uzun metinlerde destek için gereken benzerlik
         self.alt_threshold = alt_threshold    # bundan benzer farklı metin "alternatif" sayılır
@@ -225,6 +231,8 @@ class OCRVerifier(Verifier):
         self.confident = float(confident if confident is not None else vcfg.get("confident", 0.8))
         # Ucuz okumalar birebir eşleşme bulamazsa LLM'den bölge iste (config: verifiers.ocr.llm_region)
         self.use_llm_region = bool(use_llm_region if use_llm_region is not None else vcfg.get("llm_region", True))
+        # Ablation: OCR karar veremezse LLM'e iki kırpımdan okut (config: verifiers.ocr.llm_read, varsayılan kapalı)
+        self.use_llm_read = bool(use_llm_read if use_llm_read is not None else vcfg.get("llm_read", False))
         self._llm = llm
 
     def _get_llm(self):
@@ -271,6 +279,50 @@ class OCRVerifier(Verifier):
         return conf
 
     def verify(self, item: Item, image: np.ndarray, candidate: str, trace: list) -> VerifyResult:
+        res = self._verify_ocr(item, image, candidate, trace)
+        if self.use_llm_read and res.evidence.get("unverifiable"):
+            return self._verify_llm_read(item, image, candidate, res)
+        return res
+
+    def _verify_llm_read(self, item: Item, image: np.ndarray, candidate: str, base: VerifyResult) -> VerifyResult:
+        """Ablation seçeneği (config verifiers.ocr.llm_read): OCR karar veremediyse LLM'e bölgedeki metni İKİ
+        farklı kırpımdan okut (aday gösterilmez). İki okuma uyuşursa ikinci bir okuyucu sayılır.
+        Not: verifier planner ile aynı modeli kullanıyorsa hataları ilişkili olabilir; bağımsızlık azalır."""
+        cand = clean_candidate(option_text(candidate, item))
+        H, W = image.shape[:2]
+        box = ((base.evidence.get("llm_region") or {}).get("box")) or [0, 0, W, H]
+        x1, y1, x2, y2 = box
+        bw, bh = x2 - x1, y2 - y1
+        wide = [int(max(0, x1 - 0.5 * bw)), int(max(0, y1 - 0.5 * bh)), int(min(W, x2 + 0.5 * bw)),
+                int(min(H, y2 + 0.5 * bh))]
+        crops = [("tight", image[y1:y2, x1:x2]), ("wide+clahe", prep_clahe(image[wide[1]:wide[3], wide[0]:wide[2]]))]
+        texts, info = [], []
+        for name, crop in crops:
+            try:
+                obj, r = self._get_llm().chat_json(READ_PROMPT.format(question=item.question), images=[crop],
+                                                   system=READ_SYSTEM, max_tokens=2000, tag=f"verifier_ocr_read_{name}")
+                t = obj.get("text") if isinstance(obj, dict) else None
+                info.append({"crop": name, "text": t, "cost_usd": r.cost_usd})
+                texts.append(str(t).strip() if t else None)
+            except Exception as e:  # noqa: BLE001
+                info.append({"crop": name, "error": f"{type(e).__name__}: {e}"})
+                texts.append(None)
+        ev = {**base.evidence, "llm_read": info}
+        ev.pop("unverifiable", None)
+        t1, t2 = texts
+        if not t1 or not t2:
+            return unverifiable(f"{base.reason.removeprefix('unverifiable: ')}; LLM reader could not read it", **ev)
+        c1, c2, cc = compact(t1)[0], compact(t2)[0], compact(cand)[0]
+        if not (c1 == c2 or (min(len(c1), len(c2)) >= 2 and (c1 in c2 or c2 in c1))):
+            return unverifiable(f"two LLM readings disagree ({t1!r} vs {t2!r})", **ev)
+        agreed = t1 if len(c1) <= len(c2) else t2
+        if cc and (cc == compact(agreed)[0] or (len(cc) >= 2 and cc in c1 and cc in c2)):
+            return VerifyResult(ok=True, evidence=ev,
+                                reason=f"two LLM readings of the region (tight and wide crop) both give {agreed!r}")
+        return VerifyResult(ok=False, evidence=ev, suggested_answer=agreed,
+                            reason=f"two LLM readings of the region both give {agreed!r}, not {cand!r}")
+
+    def _verify_ocr(self, item: Item, image: np.ndarray, candidate: str, trace: list) -> VerifyResult:
         t0 = time.perf_counter()
         cand = clean_candidate(option_text(candidate, item))
         if not compact(cand)[0]:

@@ -180,3 +180,32 @@ def test_single_character_presence_is_not_evidence():
     img = text_img(["X MARKS THE SPOT"])
     r = OCRVerifier(use_llm_region=False).verify(item("What is the first character?"), img, "X", [])
     assert not r.ok and r.evidence.get("unverifiable") is True
+
+
+def test_llm_read_two_agreeing_readings(tmp_path):
+    """Ablation seçeneği: OCR karar veremezse LLM iki kırpımdan okur; aday LLM'e gösterilmez."""
+    from tests.mocks import mock_llm
+
+    img = np.full((100, 300, 3), 255, np.uint8)  # OCR'ın okuyacağı bir şey yok -> doğrulanamadı -> LLM okur
+    llm, resp = mock_llm(['{"found": false}', '{"text": "MH02DN6980"}', '{"text": "MH02DN6980"}'], tmp_path)
+    v = OCRVerifier(use_llm_region=True, use_llm_read=True, llm=llm)
+    r = v.verify(item("What is the plate number?"), img, "MH02DN6980", [])
+    assert r.ok and "two LLM readings" in r.reason
+    assert all("MH02DN6980" not in p[1] for p in resp.prompts)  # aday hiçbir istemde yok
+    llm2, _ = mock_llm(['{"found": false}', '{"text": "MH02DN6980"}', '{"text": "MH02DN6980"}'], tmp_path / "b")
+    r = OCRVerifier(use_llm_region=True, use_llm_read=True, llm=llm2).verify(
+        item("What is the plate number?"), img, "MH02PN6980", [])
+    assert not r.ok and r.suggested_answer == "MH02DN6980"
+
+
+def test_llm_read_disagreement_is_unverifiable(tmp_path):
+    from tests.mocks import mock_llm
+
+    img = np.full((100, 300, 3), 255, np.uint8)
+    llm, _ = mock_llm(['{"found": false}', '{"text": "ABC123"}', '{"text": "XYZ789"}'], tmp_path)
+    r = OCRVerifier(use_llm_region=True, use_llm_read=True, llm=llm).verify(item("q"), img, "ABC123", [])
+    assert not r.ok and r.evidence.get("unverifiable") and "disagree" in r.reason
+
+
+def test_llm_read_off_by_default():
+    assert OCRVerifier(use_llm_region=False).use_llm_read is False
