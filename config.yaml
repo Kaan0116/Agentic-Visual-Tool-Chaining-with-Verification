@@ -38,3 +38,15 @@ agent:
   max_repeats: 2               # bu kadar tekrar eden çağrıdan sonra planner'a sert uyarı
   planner_max_tokens: null     # null = llm.max_tokens
   runs_dir: runs
+
+# Verifier'lar (Kişi C). Ayrıntılar: verifiers/ocr.py, verifiers/chart.py
+verifiers:
+  llm_model: null              # verifier'ların LLM çağrıları için model; null = llm.model (planner ile aynı)
+  ocr:
+    llm_region: true           # ucuz OCR okumaları yetmezse LLM'den soruya göre bölge iste (1 çağrı)
+    confident: 0.8             # ret için alternatif okumanın en düşük OCR güveni (Hafta 5'te ayarlanacak)
+    llm_read: false            # ablation: OCR karar veremezse LLM iki kırpımdan okusun (bağımsızlığı azaltır)
+  chart:
+    rel_tol: 0.05              # hesaplanan değer ile şık arasındaki göreli tolerans
+    pie_abs_pp: 1.0            # pasta payı ölçümünün mutlak hatası (yüzde puanı); bandı genişletir
+    axis_err_frac: 0.01        # eksenden okunan değerin hatası, eksen aralığının oranı olarak

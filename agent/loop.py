@@ -2,6 +2,8 @@
 
 Durma kuralları:
   - verifier aday cevabı onaylarsa                       -> stopped_by="verified"
+  - verifier "doğrulanamadı" derse (ok=False ve
+    evidence["unverifiable"]=True) aday kabul edilir      -> stopped_by="unverifiable"
   - verifier kapalıysa (use_verifier=False) veya kategori
     için verifier yoksa planner'ın ilk cevabı             -> stopped_by="planner_stop"
   - max_steps planner adımı dolarsa son aday             -> stopped_by="max_steps"
@@ -195,6 +197,11 @@ class Agent:
                 yield AgentEvent("step", step)
                 if vr.ok:
                     stopped_by = "verified"
+                    break
+                if (vr.evidence or {}).get("unverifiable"):
+                    # Verifier bu soruyu kontrol edemiyor (ör. desteklenmeyen grafik türü). Bu bir RET değil:
+                    # verifier yokmuş gibi cevabı kabul et; ayrı etiket ablation/hata analizinde ayırt etsin.
+                    stopped_by = "unverifiable"
                     break
                 rejected.add(cand)
                 fb = f"Your answer {cand!r} was REJECTED by the verifier: {vr.reason}"
