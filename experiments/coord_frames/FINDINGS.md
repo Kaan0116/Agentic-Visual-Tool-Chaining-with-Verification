@@ -1,0 +1,58 @@
+# Bulgular: koordinat çerçevesi deneyi (Haiku 5.5, 2026-12-04)
+
+Koşu: `python -m experiments.coord_frames.run --model claude-haiku-5-5 --n-small 20 --run-id haiku_v1`.
+94 hedef × 4 kol = 376 çağrı, maliyet **$0.12**, hata 0. Hedefler: 22 büyük görselde (>1568 px) 74 metin
+satırı, 20 küçük görselde 20 satır (kontrol grubu). Kollar ve ölçütler için `README.md`'ye bakın.
+
+## Sonuçlar
+
+| Kol | Büyük görsel: kullanılabilir kırpma | Medyan IoU | Medyan merkez hatası (% köşegen) | Kırpımda OCR başarısı* | Küçük görsel (kontrol): kullanılabilir kırpma |
+|---|---:|---:|---:|---:|---:|
+| A: bugünkü (orijinal piksel, model ölçekler) | 26/74 (%35) | 0.71 | 0.26 | 46/56 (%82) | 9/20 (%45) |
+| B: 0–1000 normalize | 25/74 (%34) | 0.63 | 0.55 | 41/56 (%73) | 4/20 (%20) |
+| **C: görülen görselin pikseli, kod ölçekler** | **40/74 (%54)** | **0.80** | **0.10** | 45/56 (%80) | 8/20 (%40) |
+| D: 2576 px sınırı, orijinal piksel | 32/74 (%43) | 0.77 | 0.09 | 47/56 (%84) | 9/20 (%45) |
+
+\* Yalnızca gold kutusu OCR ile okunabilen hedeflerde (56/74).
+
+Eşleştirilmiş karşılaştırma (aynı hedefte biri başarılı, diğeri başarısız), büyük görseller:
+
+| Karşılaştırma | İlki kazandı | İkincisi kazandı |
+|---|---:|---:|
+| C - A | 14 | 0 |
+| C - D | 10 | 2 |
+| D - A | 8 | 2 |
+| C - B | 18 | 3 |
+
+Görsel başına ortalama kullanılabilir kırpma (22 büyük görsel): A 0.34, B 0.31, **C 0.51**, D 0.41.
+
+Görsel boyutu kontrolü: girdi token sayıları gönderilen boyutla tutarlı (ör. D kolunda 2336x1252 →
+3960 token, beklenen ~3900). Haiku 5.5 de 2576 px'e kadar görselleri ek küçültme yapmadan alıyor.
+
+## Yorum
+
+1. **C en iyi:** model gördüğü görselin pikselinde kutu verip ölçeklemeyi kod yaptığında yer gösterme
+   belirgin şekilde daha iyi. A'ya karşı 14–0, D'ye karşı 10–2.
+2. **Normalize koordinat (B) Claude için en kötü**, özellikle küçük görsellerde (%20).
+3. **D (daha büyük görsel), A'dan iyi ama C'den kötü.** Daha çok piksel göndermek tek başına yetmiyor;
+   modelin kendi gördüğü çerçevede konuşması daha önemli.
+4. **Pratik etki, OCR'lı kırpmada daha küçük:** kenar payı eklenince A, C ve D'de OCR başarısı %80–84.
+   Fark esas olarak sıkı kutularda (crop → zoom) ortaya çıkıyor. Hangi kol seçilirse seçilsin kırpmaya
+   kenar payı eklemek gerekli.
+
+## Sınırlar
+
+- Tek model (Haiku 5.5) ve tek koşu (tekrar yok). Planner `claude-opus-5-5` kullanıyorsa sonuç
+  Opus'ta doğrulanmalı (~$8.30).
+- 74 büyük hedef 22 görselden geliyor; aynı görseldeki hedefler bağımsız değil. Eşleştirilmiş
+  sayımlar yönü güvenilir gösteriyor ama p-değerleri iyimser olur.
+- Görev "verilen metni bul". Planner'ın asıl kullanımında (cevabı bilmeden bölge seçme) mutlak oranlar
+  farklı olacaktır; kollar arası sıralamanın korunması beklenir.
+
+## Öneri
+
+- **Verifier'lar (Kişi C):** LLM'den bölge isteyen her verifier C konvansiyonunu kullanır: görseli
+  bilinen boyuta küçült, o boyutta piksel iste, kodla ölçekle. Bu `verifiers/ocr.py`'ye uygulandı.
+- **Planner (Kişi A):** araç koordinatlarını C'ye geçirmek önerilir. Planner'a gösterilen boyut =
+  gönderilen boyut; executor koordinat parametrelerini ölçekler; araç çıktılarındaki kutular aynı
+  oranla geri ölçeklenir. Bu A'nın planner/executor koduna dokunur; önce Opus'ta doğrulanmalı.
