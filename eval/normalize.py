@@ -25,7 +25,22 @@ _FULL_LETTER = re.compile(
     r"(?:option\s+)?\(?\s*([ABCD])\s*\)?\.?"
     r")\s*$"
 )
-_WRAP = "\"'`*_“”‘’"
+# Yalnızca EŞLEŞEN çiftler soyulur: "**C**", "`130`", "“x”". Tek taraflı "5*", "_id", "'tis" korunur.
+_PAIRS = (("**", "**"), ("__", "__"), ('"', '"'), ("'", "'"), ("`", "`"), ("*", "*"), ("_", "_"),
+          ("“", "”"), ("‘", "’"))
+
+
+def _unwrap(s: str) -> str:
+    s = s.strip()
+    changed = True
+    while changed:
+        changed = False
+        for a, b in _PAIRS:
+            if len(s) > len(a) + len(b) and s.startswith(a) and s.endswith(b):
+                s = s[len(a):len(s) - len(b)].strip()
+                changed = True
+                break
+    return s
 _LEADING = re.compile(r"(?i)^\s*\(?\s*([ABCD])\s*[\)\].:]\s*(.+?)\s*$")
 _PURE_NUM = re.compile(r"^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$")
 _NUM_UNIT = re.compile(r"^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%|px)?$", re.I)
@@ -34,12 +49,8 @@ _NUM_UNIT = re.compile(r"^([+-]?(?:\d+(?:\.\d+)?|\.\d+))\s*(%|px)?$", re.I)
 def normalize_answer(text) -> str:
     """Karşılaştırma için ortak temizlik (verifier'lar da bunu kullanır): NFKC, boşluk kapatma,
     casefold, dıştaki tırnak/markdown işaretleri ve sondaki tek nokta."""
-    s = unicodedata.normalize("NFKC", str(text or ""))
-    s = " ".join(s.split()).strip()
-    prev = None
-    while prev != s:
-        prev = s
-        s = s.strip().strip(_WRAP).strip()
+    s = unicodedata.normalize("NFKC", "" if text is None else str(text))
+    s = _unwrap(" ".join(s.split()))
     if s.endswith(".") and not s.endswith(".."):
         s = s[:-1].rstrip()
     return s.casefold()
@@ -47,7 +58,7 @@ def normalize_answer(text) -> str:
 
 def gold_alternatives(answer: str) -> list[str]:
     """Altın cevap "['a', 'b']" biçiminde bir listeyse öğeleri, değilse [answer]."""
-    raw = (answer or "").strip()
+    raw = ("" if answer is None else str(answer)).strip()
     if raw.startswith("[") and raw.endswith("]"):
         try:
             v = ast.literal_eval(raw)
@@ -66,11 +77,13 @@ def answers_match(item: Item, prediction: str) -> bool:
         pred = _choice_letter(prediction, options)
         return gold is not None and gold == pred
     pred_key = _open_key(prediction)
+    if pred_key == ("text", ""):  # boş tahmin hiçbir cevaba eşit değil
+        return False
     return any(_open_key(g) == pred_key for g in gold_alternatives(item.answer))
 
 
 def _choice_letter(text: str, options: dict) -> str | None:
-    raw = (text or "").strip().strip(_WRAP).strip()
+    raw = _unwrap("" if text is None else str(text))
     letter = _explicit_letter(raw)
     probe = raw
     if letter is None:

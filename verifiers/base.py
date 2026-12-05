@@ -48,7 +48,9 @@ def normalize_answer(s) -> str:
     if s is None:
         return ""
     if _external_normalize is not None:
-        return _external_normalize(str(s))
+        # B'nin ortak temizliği + verifier'ın eşikleri ayarlanırken kullanılan uç noktalama soyma
+        # ("hello!" ile "hello" aynı kalsın; eşikler bununla ölçüldü)
+        return _local_normalize(_external_normalize(str(s)))
     return _local_normalize(s)
 
 
