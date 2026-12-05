@@ -1,0 +1,3859 @@
+[
+ {
+  "id": "chart_2#0",
+  "item_id": "chart_2",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_2.jpg",
+  "size": [
+   1246,
+   825
+  ],
+  "target_text": "Therespective percentagesof European countrieswith coal productionexceeding 5 milliontons in2o20",
+  "conf": 0.918,
+  "gold_box": [
+   15,
+   788,
+   1237,
+   817
+  ],
+  "text_height": 29
+ },
+ {
+  "id": "chart_4#0",
+  "item_id": "chart_4",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_4.jpg",
+  "size": [
+   400,
+   462
+  ],
+  "target_text": "TurkihEmpre",
+  "conf": 0.861,
+  "gold_box": [
+   98,
+   382,
+   283,
+   415
+  ],
+  "text_height": 33
+ },
+ {
+  "id": "chart_5#0",
+  "item_id": "chart_5",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_5.jpg",
+  "size": [
+   840,
+   800
+  ],
+  "target_text": "数据来源：中金公司研报",
+  "conf": 0.882,
+  "gold_box": [
+   64,
+   731,
+   240,
+   751
+  ],
+  "text_height": 20
+ },
+ {
+  "id": "chart_5#1",
+  "item_id": "chart_5",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_5.jpg",
+  "size": [
+   840,
+   800
+  ],
+  "target_text": "2017年中国餐饮业营收额占比",
+  "conf": 0.877,
+  "gold_box": [
+   224,
+   55,
+   615,
+   84
+  ],
+  "text_height": 29
+ },
+ {
+  "id": "chart_6#0",
+  "item_id": "chart_6",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_6.jpg",
+  "size": [
+   2207,
+   1391
+  ],
+  "target_text": "201858.00",
+  "conf": 0.863,
+  "gold_box": [
+   1351,
+   1352,
+   1462,
+   1376
+  ],
+  "text_height": 24
+ },
+ {
+  "id": "chart_6#1",
+  "item_id": "chart_6",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_6.jpg",
+  "size": [
+   2207,
+   1391
+  ],
+  "target_text": "@BI大数据",
+  "conf": 0.822,
+  "gold_box": [
+   1767,
+   1249,
+   2159,
+   1328
+  ],
+  "text_height": 79
+ },
+ {
+  "id": "chart_8#0",
+  "item_id": "chart_8",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_8.jpg",
+  "size": [
+   553,
+   410
+  ],
+  "target_text": "一天的时间分布",
+  "conf": 0.838,
+  "gold_box": [
+   170,
+   6,
+   360,
+   33
+  ],
+  "text_height": 27
+ },
+ {
+  "id": "chart_9#0",
+  "item_id": "chart_9",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_9.jpg",
+  "size": [
+   2022,
+   1134
+  ],
+  "target_text": "学习AI·走近未来",
+  "conf": 0.803,
+  "gold_box": [
+   1735,
+   101,
+   1981,
+   126
+  ],
+  "text_height": 25
+ },
+ {
+  "id": "chart_9#1",
+  "item_id": "chart_9",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_9.jpg",
+  "size": [
+   2022,
+   1134
+  ],
+  "target_text": "HTML/CSS",
+  "conf": 0.877,
+  "gold_box": [
+   630,
+   353,
+   771,
+   384
+  ],
+  "text_height": 31
+ },
+ {
+  "id": "chart_9#2",
+  "item_id": "chart_9",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_9.jpg",
+  "size": [
+   2022,
+   1134
+  ],
+  "target_text": "Python",
+  "conf": 0.856,
+  "gold_box": [
+   1051,
+   954,
+   1160,
+   989
+  ],
+  "text_height": 35
+ },
+ {
+  "id": "chart_9#3",
+  "item_id": "chart_9",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_9.jpg",
+  "size": [
+   2022,
+   1134
+  ],
+  "target_text": "JavaScript",
+  "conf": 0.89,
+  "gold_box": [
+   1256,
+   357,
+   1431,
+   393
+  ],
+  "text_height": 36
+ },
+ {
+  "id": "chart_10#0",
+  "item_id": "chart_10",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_10.jpg",
+  "size": [
+   800,
+   600
+  ],
+  "target_text": "2017年四个地区生产总值",
+  "conf": 0.877,
+  "gold_box": [
+   297,
+   46,
+   524,
+   64
+  ],
+  "text_height": 18
+ },
+ {
+  "id": "chart_11#0",
+  "item_id": "chart_11",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_11.jpg",
+  "size": [
+   1440,
+   1440
+  ],
+  "target_text": "数据来源：Gartner",
+  "conf": 0.868,
+  "gold_box": [
+   981,
+   1292,
+   1193,
+   1321
+  ],
+  "text_height": 29
+ },
+ {
+  "id": "chart_11#1",
+  "item_id": "chart_11",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_11.jpg",
+  "size": [
+   1440,
+   1440
+  ],
+  "target_text": "全球纯晶圆",
+  "conf": 0.831,
+  "gold_box": [
+   650,
+   687,
+   894,
+   737
+  ],
+  "text_height": 50
+ },
+ {
+  "id": "chart_12#0",
+  "item_id": "chart_12",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_12.jpg",
+  "size": [
+   1440,
+   823
+  ],
+  "target_text": "封装测试行业",
+  "conf": 0.849,
+  "gold_box": [
+   522,
+   112,
+   695,
+   143
+  ],
+  "text_height": 31
+ },
+ {
+  "id": "chart_12#1",
+  "item_id": "chart_12",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_12.jpg",
+  "size": [
+   1440,
+   823
+  ],
+  "target_text": "2020各行业销售额占中国集成电路市场销售总额的比例",
+  "conf": 0.882,
+  "gold_box": [
+   315,
+   46,
+   1168,
+   80
+  ],
+  "text_height": 34
+ },
+ {
+  "id": "chart_13#0",
+  "item_id": "chart_13",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_13.jpg",
+  "size": [
+   2048,
+   1259
+  ],
+  "target_text": "2018.32018.42018.52018.6",
+  "conf": 0.871,
+  "gold_box": [
+   1285,
+   1081,
+   1670,
+   1105
+  ],
+  "text_height": 24
+ },
+ {
+  "id": "chart_13#1",
+  "item_id": "chart_13",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_13.jpg",
+  "size": [
+   2048,
+   1259
+  ],
+  "target_text": "移动版开发及测试",
+  "conf": 0.848,
+  "gold_box": [
+   801,
+   522,
+   1022,
+   548
+  ],
+  "text_height": 26
+ },
+ {
+  "id": "chart_13#2",
+  "item_id": "chart_13",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_13.jpg",
+  "size": [
+   2048,
+   1259
+  ],
+  "target_text": "多维分析报表开发和测试",
+  "conf": 0.91,
+  "gold_box": [
+   1054,
+   657,
+   1360,
+   683
+  ],
+  "text_height": 26
+ },
+ {
+  "id": "chart_13#3",
+  "item_id": "chart_13",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_13.jpg",
+  "size": [
+   2048,
+   1259
+  ],
+  "target_text": "PC版系统开发及测试",
+  "conf": 0.87,
+  "gold_box": [
+   594,
+   378,
+   852,
+   405
+  ],
+  "text_height": 27
+ },
+ {
+  "id": "chart_14#0",
+  "item_id": "chart_14",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_14.jpg",
+  "size": [
+   2336,
+   1252
+  ],
+  "target_text": "2022-09-20至2022-09-29",
+  "conf": 0.865,
+  "gold_box": [
+   513,
+   10,
+   800,
+   30
+  ],
+  "text_height": 20
+ },
+ {
+  "id": "chart_14#1",
+  "item_id": "chart_14",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_14.jpg",
+  "size": [
+   2336,
+   1252
+  ],
+  "target_text": "进度：50%",
+  "conf": 0.841,
+  "gold_box": [
+   1889,
+   8,
+   1995,
+   32
+  ],
+  "text_height": 24
+ },
+ {
+  "id": "chart_14#2",
+  "item_id": "chart_14",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_14.jpg",
+  "size": [
+   2336,
+   1252
+  ],
+  "target_text": "和业务系统对账",
+  "conf": 0.819,
+  "gold_box": [
+   1995,
+   377,
+   2192,
+   407
+  ],
+  "text_height": 30
+ },
+ {
+  "id": "chart_14#3",
+  "item_id": "chart_14",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_14.jpg",
+  "size": [
+   2336,
+   1252
+  ],
+  "target_text": "退款回调处理",
+  "conf": 0.856,
+  "gold_box": [
+   2022,
+   498,
+   2192,
+   528
+  ],
+  "text_height": 30
+ },
+ {
+  "id": "chart_15#0",
+  "item_id": "chart_15",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_15.jpg",
+  "size": [
+   496,
+   299
+  ],
+  "target_text": "计划开始日",
+  "conf": 0.807,
+  "gold_box": [
+   164,
+   265,
+   226,
+   281
+  ],
+  "text_height": 16
+ },
+ {
+  "id": "chart_16#0",
+  "item_id": "chart_16",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_16.jpg",
+  "size": [
+   1024,
+   929
+  ],
+  "target_text": "Citrus",
+  "conf": 0.831,
+  "gold_box": [
+   280,
+   684,
+   295,
+   709
+  ],
+  "text_height": 25
+ },
+ {
+  "id": "chart_16#1",
+  "item_id": "chart_16",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_16.jpg",
+  "size": [
+   1024,
+   929
+  ],
+  "target_text": "Sarasota",
+  "conf": 0.861,
+  "gold_box": [
+   206,
+   332,
+   229,
+   407
+  ],
+  "text_height": 75
+ },
+ {
+  "id": "chart_17#0",
+  "item_id": "chart_17",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_17.jpg",
+  "size": [
+   697,
+   1287
+  ],
+  "target_text": "Indore",
+  "conf": 0.82,
+  "gold_box": [
+   49,
+   1060,
+   104,
+   1082
+  ],
+  "text_height": 22
+ },
+ {
+  "id": "chart_17#1",
+  "item_id": "chart_17",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_17.jpg",
+  "size": [
+   697,
+   1287
+  ],
+  "target_text": "Chennai",
+  "conf": 0.805,
+  "gold_box": [
+   246,
+   784,
+   275,
+   892
+  ],
+  "text_height": 108
+ },
+ {
+  "id": "chart_18#0",
+  "item_id": "chart_18",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_18.jpg",
+  "size": [
+   475,
+   628
+  ],
+  "target_text": "Training",
+  "conf": 0.888,
+  "gold_box": [
+   252,
+   524,
+   273,
+   583
+  ],
+  "text_height": 59
+ },
+ {
+  "id": "chart_18#1",
+  "item_id": "chart_18",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_18.jpg",
+  "size": [
+   475,
+   628
+  ],
+  "target_text": "Investigation",
+  "conf": 0.897,
+  "gold_box": [
+   121,
+   508,
+   140,
+   589
+  ],
+  "text_height": 81
+ },
+ {
+  "id": "chart_21#0",
+  "item_id": "chart_21",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_21.jpg",
+  "size": [
+   499,
+   720
+  ],
+  "target_text": "France",
+  "conf": 0.855,
+  "gold_box": [
+   428,
+   224,
+   442,
+   260
+  ],
+  "text_height": 36
+ },
+ {
+  "id": "chart_22#0",
+  "item_id": "chart_22",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_22.jpg",
+  "size": [
+   299,
+   600
+  ],
+  "target_text": "4人及以上",
+  "conf": 0.813,
+  "gold_box": [
+   19,
+   405,
+   37,
+   468
+  ],
+  "text_height": 63
+ },
+ {
+  "id": "chart_23#0",
+  "item_id": "chart_23",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_23.jpg",
+  "size": [
+   435,
+   1080
+  ],
+  "target_text": "增加减少汇总",
+  "conf": 0.808,
+  "gold_box": [
+   2,
+   457,
+   24,
+   611
+  ],
+  "text_height": 154
+ },
+ {
+  "id": "chart_26#0",
+  "item_id": "chart_26",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_26.jpg",
+  "size": [
+   702,
+   530
+  ],
+  "target_text": "ProductTypesCount",
+  "conf": 0.875,
+  "gold_box": [
+   354,
+   2,
+   540,
+   68
+  ],
+  "text_height": 66
+ },
+ {
+  "id": "chart_28#0",
+  "item_id": "chart_28",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_28.jpg",
+  "size": [
+   286,
+   176
+  ],
+  "target_text": "Research",
+  "conf": 0.825,
+  "gold_box": [
+   34,
+   75,
+   65,
+   84
+  ],
+  "text_height": 9
+ },
+ {
+  "id": "chart_29#0",
+  "item_id": "chart_29",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_29.jpg",
+  "size": [
+   1600,
+   820
+  ],
+  "target_text": "Highcharts.com",
+  "conf": 0.903,
+  "gold_box": [
+   1440,
+   794,
+   1581,
+   814
+  ],
+  "text_height": 20
+ },
+ {
+  "id": "chart_29#1",
+  "item_id": "chart_29",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_29.jpg",
+  "size": [
+   1600,
+   820
+  ],
+  "target_text": "Nissan Leaf",
+  "conf": 0.868,
+  "gold_box": [
+   85,
+   328,
+   231,
+   352
+  ],
+  "text_height": 24
+ },
+ {
+  "id": "chart_29#2",
+  "item_id": "chart_29",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_29.jpg",
+  "size": [
+   1600,
+   820
+  ],
+  "target_text": "Martin Hammond",
+  "conf": 0.836,
+  "gold_box": [
+   327,
+   428,
+   542,
+   453
+  ],
+  "text_height": 25
+ },
+ {
+  "id": "chart_29#3",
+  "item_id": "chart_29",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_29.jpg",
+  "size": [
+   1600,
+   820
+  ],
+  "target_text": "Hailie Marshall",
+  "conf": 0.878,
+  "gold_box": [
+   342,
+   626,
+   523,
+   652
+  ],
+  "text_height": 26
+ },
+ {
+  "id": "chart_31#0",
+  "item_id": "chart_31",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_31.jpg",
+  "size": [
+   958,
+   784
+  ],
+  "target_text": "$1,536.00",
+  "conf": 0.827,
+  "gold_box": [
+   264,
+   321,
+   317,
+   335
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "chart_31#1",
+  "item_id": "chart_31",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_31.jpg",
+  "size": [
+   958,
+   784
+  ],
+  "target_text": "$120.00",
+  "conf": 0.836,
+  "gold_box": [
+   596,
+   608,
+   641,
+   623
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "chart_33#0",
+  "item_id": "chart_33",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_33.jpg",
+  "size": [
+   1889,
+   1411
+  ],
+  "target_text": "CSDN@SerendipityCarl",
+  "conf": 0.854,
+  "gold_box": [
+   1489,
+   1365,
+   1884,
+   1393
+  ],
+  "text_height": 28
+ },
+ {
+  "id": "chart_33#1",
+  "item_id": "chart_33",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_33.jpg",
+  "size": [
+   1889,
+   1411
+  ],
+  "target_text": "不同品牌评分分布箱线图",
+  "conf": 0.801,
+  "gold_box": [
+   681,
+   32,
+   1404,
+   90
+  ],
+  "text_height": 58
+ },
+ {
+  "id": "chart_34#0",
+  "item_id": "chart_34",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_34.jpg",
+  "size": [
+   1386,
+   1064
+  ],
+  "target_text": "1992",
+  "conf": 0.8,
+  "gold_box": [
+   306,
+   957,
+   366,
+   982
+  ],
+  "text_height": 25
+ },
+ {
+  "id": "chart_34#1",
+  "item_id": "chart_34",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_34.jpg",
+  "size": [
+   1386,
+   1064
+  ],
+  "target_text": "1996",
+  "conf": 0.8,
+  "gold_box": [
+   789,
+   957,
+   849,
+   982
+  ],
+  "text_height": 25
+ },
+ {
+  "id": "chart_35#0",
+  "item_id": "chart_35",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_35.jpg",
+  "size": [
+   780,
+   623
+  ],
+  "target_text": " proliferative",
+  "conf": 0.898,
+  "gold_box": [
+   678,
+   342,
+   747,
+   356
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "chart_35#1",
+  "item_id": "chart_35",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_35.jpg",
+  "size": [
+   780,
+   623
+  ],
+  "target_text": "differentiated",
+  "conf": 0.917,
+  "gold_box": [
+   681,
+   273,
+   756,
+   287
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "chart_36#0",
+  "item_id": "chart_36",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_36.jpg",
+  "size": [
+   767,
+   448
+  ],
+  "target_text": "GDP 2013",
+  "conf": 0.842,
+  "gold_box": [
+   699,
+   65,
+   752,
+   77
+  ],
+  "text_height": 12
+ },
+ {
+  "id": "chart_36#1",
+  "item_id": "chart_36",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_36.jpg",
+  "size": [
+   767,
+   448
+  ],
+  "target_text": "宁夏回族自治区",
+  "conf": 0.862,
+  "gold_box": [
+   39,
+   284,
+   125,
+   299
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "chart_37#0",
+  "item_id": "chart_37",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_37.jpg",
+  "size": [
+   1534,
+   742
+  ],
+  "target_text": "Q1季度利润分析",
+  "conf": 0.8,
+  "gold_box": [
+   650,
+   86,
+   893,
+   122
+  ],
+  "text_height": 36
+ },
+ {
+  "id": "chart_38#0",
+  "item_id": "chart_38",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_38.jpg",
+  "size": [
+   1209,
+   819
+  ],
+  "target_text": "单指标漏斗图",
+  "conf": 0.856,
+  "gold_box": [
+   510,
+   23,
+   697,
+   55
+  ],
+  "text_height": 32
+ },
+ {
+  "id": "chart_40#0",
+  "item_id": "chart_40",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_40.jpg",
+  "size": [
+   420,
+   754
+  ],
+  "target_text": "4000",
+  "conf": 0.8,
+  "gold_box": [
+   122,
+   672,
+   138,
+   709
+  ],
+  "text_height": 37
+ },
+ {
+  "id": "chart_40#1",
+  "item_id": "chart_40",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_40.jpg",
+  "size": [
+   420,
+   754
+  ],
+  "target_text": "2016",
+  "conf": 0.8,
+  "gold_box": [
+   341,
+   211,
+   357,
+   248
+  ],
+  "text_height": 37
+ },
+ {
+  "id": "chart_41#0",
+  "item_id": "chart_41",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_41.jpg",
+  "size": [
+   600,
+   1000
+  ],
+  "target_text": "(02 :2nio9) 2916p2 269J 9216q2",
+  "conf": 0.822,
+  "gold_box": [
+   530,
+   345,
+   554,
+   632
+  ],
+  "text_height": 287
+ },
+ {
+  "id": "chart_42#0",
+  "item_id": "chart_42",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_42.jpg",
+  "size": [
+   600,
+   1000
+  ],
+  "target_text": "(Data)",
+  "conf": 0.831,
+  "gold_box": [
+   499,
+   277,
+   519,
+   321
+  ],
+  "text_height": 44
+ },
+ {
+  "id": "chart_42#1",
+  "item_id": "chart_42",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_42.jpg",
+  "size": [
+   600,
+   1000
+  ],
+  "target_text": "Scatter",
+  "conf": 0.816,
+  "gold_box": [
+   501,
+   174,
+   518,
+   229
+  ],
+  "text_height": 55
+ },
+ {
+  "id": "chart_43#0",
+  "item_id": "chart_43",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_43.jpg",
+  "size": [
+   1000,
+   600
+  ],
+  "target_text": "parse.Least.sauares:tPointst5o)",
+  "conf": 0.804,
+  "gold_box": [
+   380,
+   50,
+   652,
+   66
+  ],
+  "text_height": 16
+ },
+ {
+  "id": "chart_43#1",
+  "item_id": "chart_43",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_43.jpg",
+  "size": [
+   1000,
+   600
+  ],
+  "target_text": "ScatterPoints.Data",
+  "conf": 0.861,
+  "gold_box": [
+   174,
+   82,
+   317,
+   99
+  ],
+  "text_height": 17
+ },
+ {
+  "id": "chart_47#0",
+  "item_id": "chart_47",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_47.jpg",
+  "size": [
+   939,
+   826
+  ],
+  "target_text": "Jan19",
+  "conf": 0.825,
+  "gold_box": [
+   479,
+   544,
+   555,
+   598
+  ],
+  "text_height": 54
+ },
+ {
+  "id": "chart_47#1",
+  "item_id": "chart_47",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_47.jpg",
+  "size": [
+   939,
+   826
+  ],
+  "target_text": "Research",
+  "conf": 0.888,
+  "gold_box": [
+   638,
+   529,
+   732,
+   601
+  ],
+  "text_height": 72
+ },
+ {
+  "id": "chart_48#0",
+  "item_id": "chart_48",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_48.jpg",
+  "size": [
+   1066,
+   519
+  ],
+  "target_text": "2024-01",
+  "conf": 0.84,
+  "gold_box": [
+   84,
+   118,
+   165,
+   142
+  ],
+  "text_height": 24
+ },
+ {
+  "id": "chart_50#0",
+  "item_id": "chart_50",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_50.jpg",
+  "size": [
+   585,
+   402
+  ],
+  "target_text": "运营总监候选人对比",
+  "conf": 0.85,
+  "gold_box": [
+   414,
+   364,
+   558,
+   384
+  ],
+  "text_height": 20
+ },
+ {
+  "id": "chart_51#0",
+  "item_id": "chart_51",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_51.jpg",
+  "size": [
+   624,
+   766
+  ],
+  "target_text": "PEWRESEARCHCENTER",
+  "conf": 0.831,
+  "gold_box": [
+   5,
+   706,
+   232,
+   723
+  ],
+  "text_height": 17
+ },
+ {
+  "id": "chart_51#1",
+  "item_id": "chart_51",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_51.jpg",
+  "size": [
+   624,
+   766
+  ],
+  "target_text": "Not heard",
+  "conf": 0.859,
+  "gold_box": [
+   448,
+   225,
+   569,
+   248
+  ],
+  "text_height": 23
+ },
+ {
+  "id": "chart_52#0",
+  "item_id": "chart_52",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_52.jpg",
+  "size": [
+   620,
+   636
+  ],
+  "target_text": "PEWRESEARCHCENTER",
+  "conf": 0.913,
+  "gold_box": [
+   3,
+   582,
+   232,
+   601
+  ],
+  "text_height": 19
+ },
+ {
+  "id": "chart_52#1",
+  "item_id": "chart_52",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_52.jpg",
+  "size": [
+   620,
+   636
+  ],
+  "target_text": "%whosayeachwillhave_influenceinworldaffairs",
+  "conf": 0.919,
+  "gold_box": [
+   4,
+   121,
+   591,
+   146
+  ],
+  "text_height": 25
+ },
+ {
+  "id": "chart_53#0",
+  "item_id": "chart_53",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_53.jpg",
+  "size": [
+   420,
+   319
+  ],
+  "target_text": "PEWRESEARCHCENTER",
+  "conf": 0.85,
+  "gold_box": [
+   3,
+   290,
+   118,
+   301
+  ],
+  "text_height": 11
+ },
+ {
+  "id": "chart_53#1",
+  "item_id": "chart_53",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_53.jpg",
+  "size": [
+   420,
+   319
+  ],
+  "target_text": "outbreak...",
+  "conf": 0.855,
+  "gold_box": [
+   3,
+   78,
+   65,
+   91
+  ],
+  "text_height": 13
+ },
+ {
+  "id": "chart_54#0",
+  "item_id": "chart_54",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_54.jpg",
+  "size": [
+   421,
+   401
+  ],
+  "target_text": "PEWRESEARCHCENTER",
+  "conf": 0.892,
+  "gold_box": [
+   1,
+   372,
+   119,
+   387
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "chart_54#1",
+  "item_id": "chart_54",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_54.jpg",
+  "size": [
+   421,
+   401
+  ],
+  "target_text": "Republican",
+  "conf": 0.87,
+  "gold_box": [
+   196,
+   245,
+   260,
+   262
+  ],
+  "text_height": 17
+ },
+ {
+  "id": "chart_55#0",
+  "item_id": "chart_55",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_55.jpg",
+  "size": [
+   850,
+   600
+  ],
+  "target_text": "inData",
+  "conf": 0.852,
+  "gold_box": [
+   779,
+   31,
+   826,
+   45
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "chart_55#1",
+  "item_id": "chart_55",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_55.jpg",
+  "size": [
+   850,
+   600
+  ],
+  "target_text": "OurVWVorldlnData.org/food-prices/ • CC BY",
+  "conf": 0.868,
+  "gold_box": [
+   600,
+   570,
+   832,
+   586
+  ],
+  "text_height": 16
+ },
+ {
+  "id": "chart_57#0",
+  "item_id": "chart_57",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_57.jpg",
+  "size": [
+   704,
+   1280
+  ],
+  "target_text": "Other",
+  "conf": 0.83,
+  "gold_box": [
+   660,
+   756,
+   696,
+   857
+  ],
+  "text_height": 101
+ },
+ {
+  "id": "chart_57#1",
+  "item_id": "chart_57",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_57.jpg",
+  "size": [
+   704,
+   1280
+  ],
+  "target_text": "Singapore",
+  "conf": 0.874,
+  "gold_box": [
+   659,
+   1024,
+   699,
+   1181
+  ],
+  "text_height": 157
+ },
+ {
+  "id": "chart_58#0",
+  "item_id": "chart_58",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_58.jpg",
+  "size": [
+   309,
+   320
+  ],
+  "target_text": "PEWRESEARCHCENTER",
+  "conf": 0.906,
+  "gold_box": [
+   2,
+   293,
+   118,
+   302
+  ],
+  "text_height": 9
+ },
+ {
+  "id": "chart_58#1",
+  "item_id": "chart_58",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_58.jpg",
+  "size": [
+   309,
+   320
+  ],
+  "target_text": "SurveyconductedOct.15-20,2014",
+  "conf": 0.877,
+  "gold_box": [
+   2,
+   259,
+   164,
+   271
+  ],
+  "text_height": 12
+ },
+ {
+  "id": "chart_59#0",
+  "item_id": "chart_59",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_59.jpg",
+  "size": [
+   1240,
+   700
+  ],
+  "target_text": "Females",
+  "conf": 0.871,
+  "gold_box": [
+   61,
+   379,
+   189,
+   408
+  ],
+  "text_height": 29
+ },
+ {
+  "id": "chart_59#1",
+  "item_id": "chart_59",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_59.jpg",
+  "size": [
+   1240,
+   700
+  ],
+  "target_text": "Lymphoma",
+  "conf": 0.814,
+  "gold_box": [
+   361,
+   207,
+   496,
+   237
+  ],
+  "text_height": 30
+ },
+ {
+  "id": "chart_61#0",
+  "item_id": "chart_61",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_61.jpg",
+  "size": [
+   890,
+   489
+  ],
+  "target_text": "Services",
+  "conf": 0.878,
+  "gold_box": [
+   285,
+   52,
+   328,
+   61
+  ],
+  "text_height": 9
+ },
+ {
+  "id": "chart_61#1",
+  "item_id": "chart_61",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_61.jpg",
+  "size": [
+   890,
+   489
+  ],
+  "target_text": " ThisMonth",
+  "conf": 0.845,
+  "gold_box": [
+   44,
+   60,
+   132,
+   72
+  ],
+  "text_height": 12
+ },
+ {
+  "id": "chart_62#0",
+  "item_id": "chart_62",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_62.jpg",
+  "size": [
+   1390,
+   1600
+  ],
+  "target_text": "2023",
+  "conf": 0.8,
+  "gold_box": [
+   1264,
+   211,
+   1307,
+   309
+  ],
+  "text_height": 98
+ },
+ {
+  "id": "chart_62#1",
+  "item_id": "chart_62",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_62.jpg",
+  "size": [
+   1390,
+   1600
+  ],
+  "target_text": "175 Billion",
+  "conf": 0.822,
+  "gold_box": [
+   713,
+   1450,
+   744,
+   1576
+  ],
+  "text_height": 126
+ },
+ {
+  "id": "chart_62#2",
+  "item_id": "chart_62",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_62.jpg",
+  "size": [
+   1390,
+   1600
+  ],
+  "target_text": "SenseChat",
+  "conf": 0.893,
+  "gold_box": [
+   636,
+   176,
+   671,
+   317
+  ],
+  "text_height": 141
+ },
+ {
+  "id": "chart_62#3",
+  "item_id": "chart_62",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_62.jpg",
+  "size": [
+   1390,
+   1600
+  ],
+  "target_text": "PanGu-Alpha",
+  "conf": 0.857,
+  "gold_box": [
+   758,
+   691,
+   796,
+   862
+  ],
+  "text_height": 171
+ },
+ {
+  "id": "chart_63#0",
+  "item_id": "chart_63",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_63.jpg",
+  "size": [
+   2373,
+   1535
+  ],
+  "target_text": "FurnitureLoan",
+  "conf": 0.889,
+  "gold_box": [
+   2019,
+   227,
+   2200,
+   253
+  ],
+  "text_height": 26
+ },
+ {
+  "id": "chart_63#1",
+  "item_id": "chart_63",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_63.jpg",
+  "size": [
+   2373,
+   1535
+  ],
+  "target_text": "61-70",
+  "conf": 0.831,
+  "gold_box": [
+   1419,
+   1466,
+   1494,
+   1494
+  ],
+  "text_height": 28
+ },
+ {
+  "id": "chart_63#2",
+  "item_id": "chart_63",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_63.jpg",
+  "size": [
+   2373,
+   1535
+  ],
+  "target_text": "41-50",
+  "conf": 0.832,
+  "gold_box": [
+   942,
+   1464,
+   1019,
+   1495
+  ],
+  "text_height": 31
+ },
+ {
+  "id": "chart_63#3",
+  "item_id": "chart_63",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_63.jpg",
+  "size": [
+   2373,
+   1535
+  ],
+  "target_text": "Credit Rating",
+  "conf": 0.821,
+  "gold_box": [
+   1410,
+   190,
+   1574,
+   223
+  ],
+  "text_height": 33
+ },
+ {
+  "id": "chart_64#0",
+  "item_id": "chart_64",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_64.jpg",
+  "size": [
+   600,
+   850
+  ],
+  "target_text": "Latvia",
+  "conf": 0.824,
+  "gold_box": [
+   444,
+   684,
+   461,
+   726
+  ],
+  "text_height": 42
+ },
+ {
+  "id": "chart_64#1",
+  "item_id": "chart_64",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_64.jpg",
+  "size": [
+   600,
+   850
+  ],
+  "target_text": "Papua NewGuinea",
+  "conf": 0.877,
+  "gold_box": [
+   108,
+   684,
+   124,
+   807
+  ],
+  "text_height": 123
+ },
+ {
+  "id": "chart_65#0",
+  "item_id": "chart_65",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_65.jpg",
+  "size": [
+   560,
+   778
+  ],
+  "target_text": "2ICIDE",
+  "conf": 0.825,
+  "gold_box": [
+   190,
+   700,
+   241,
+   715
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "chart_68#0",
+  "item_id": "chart_68",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_68.jpg",
+  "size": [
+   944,
+   1036
+  ],
+  "target_text": "Note:",
+  "conf": 0.811,
+  "gold_box": [
+   20,
+   295,
+   52,
+   335
+  ],
+  "text_height": 40
+ },
+ {
+  "id": "chart_68#1",
+  "item_id": "chart_68",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_68.jpg",
+  "size": [
+   944,
+   1036
+  ],
+  "target_text": "thatare",
+  "conf": 0.826,
+  "gold_box": [
+   652,
+   345,
+   702,
+   411
+  ],
+  "text_height": 66
+ },
+ {
+  "id": "chart_69#0",
+  "item_id": "chart_69",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_69.jpg",
+  "size": [
+   1200,
+   1200
+  ],
+  "target_text": "Sept.",
+  "conf": 0.819,
+  "gold_box": [
+   223,
+   246,
+   276,
+   344
+  ],
+  "text_height": 98
+ },
+ {
+  "id": "chart_69#1",
+  "item_id": "chart_69",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_69.jpg",
+  "size": [
+   1200,
+   1200
+  ],
+  "target_text": "Total for week ended",
+  "conf": 0.869,
+  "gold_box": [
+   857,
+   734,
+   896,
+   1117
+  ],
+  "text_height": 383
+ },
+ {
+  "id": "chart_70#0",
+  "item_id": "chart_70",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_70.jpg",
+  "size": [
+   720,
+   1280
+  ],
+  "target_text": "Source:ABS",
+  "conf": 0.879,
+  "gold_box": [
+   8,
+   1158,
+   37,
+   1277
+  ],
+  "text_height": 119
+ },
+ {
+  "id": "chart_70#1",
+  "item_id": "chart_70",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_70.jpg",
+  "size": [
+   720,
+   1280
+  ],
+  "target_text": "Born 1946-1947",
+  "conf": 0.893,
+  "gold_box": [
+   676,
+   1115,
+   704,
+   1271
+  ],
+  "text_height": 156
+ },
+ {
+  "id": "chart_71#0",
+  "item_id": "chart_71",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_71.jpg",
+  "size": [
+   858,
+   507
+  ],
+  "target_text": "NewZealand",
+  "conf": 0.885,
+  "gold_box": [
+   39,
+   335,
+   104,
+   345
+  ],
+  "text_height": 10
+ },
+ {
+  "id": "chart_71#1",
+  "item_id": "chart_71",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_71.jpg",
+  "size": [
+   858,
+   507
+  ],
+  "target_text": "Source:OECDEconomicOutlookNo.106(Edition2019/2",
+  "conf": 0.911,
+  "gold_box": [
+   3,
+   482,
+   271,
+   493
+  ],
+  "text_height": 11
+ },
+ {
+  "id": "chart_72#0",
+  "item_id": "chart_72",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_72.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "-Once a month",
+  "conf": 0.816,
+  "gold_box": [
+   45,
+   214,
+   140,
+   227
+  ],
+  "text_height": 13
+ },
+ {
+  "id": "chart_72#1",
+  "item_id": "chart_72",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_72.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "@Statista2021",
+  "conf": 0.848,
+  "gold_box": [
+   670,
+   490,
+   777,
+   505
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "chart_74#0",
+  "item_id": "chart_74",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_74.jpg",
+  "size": [
+   858,
+   507
+  ],
+  "target_text": "Source: Benefits and wages: Effective tax rate on entering employment",
+  "conf": 0.926,
+  "gold_box": [
+   514,
+   35,
+   857,
+   48
+  ],
+  "text_height": 13
+ },
+ {
+  "id": "chart_74#1",
+  "item_id": "chart_74",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_74.jpg",
+  "size": [
+   858,
+   507
+  ],
+  "target_text": "Financial disincentiveto return to workEarning averagewage,%ofearnings,2017",
+  "conf": 0.907,
+  "gold_box": [
+   1,
+   10,
+   565,
+   29
+  ],
+  "text_height": 19
+ },
+ {
+  "id": "chart_75#0",
+  "item_id": "chart_75",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_75.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "Personalsocialservices36",
+  "conf": 0.907,
+  "gold_box": [
+   115,
+   152,
+   277,
+   164
+  ],
+  "text_height": 12
+ },
+ {
+  "id": "chart_75#1",
+  "item_id": "chart_75",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_75.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "Education",
+  "conf": 0.854,
+  "gold_box": [
+   252,
+   403,
+   313,
+   417
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "chart_78#0",
+  "item_id": "chart_78",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_78.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "Otker (hsnd-held; tank-maounted,",
+  "conf": 0.816,
+  "gold_box": [
+   41,
+   106,
+   250,
+   121
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "chart_79#0",
+  "item_id": "chart_79",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_79.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "·Demo.cratic Republic.of",
+  "conf": 0.869,
+  "gold_box": [
+   51,
+   408,
+   198,
+   423
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "chart_79#1",
+  "item_id": "chart_79",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_79.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "@Additional information",
+  "conf": 0.879,
+  "gold_box": [
+   23,
+   513,
+   170,
+   529
+  ],
+  "text_height": 16
+ },
+ {
+  "id": "chart_80#0",
+  "item_id": "chart_80",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_80.jpg",
+  "size": [
+   1800,
+   1200
+  ],
+  "target_text": "INDIAN",
+  "conf": 0.813,
+  "gold_box": [
+   788,
+   1021,
+   886,
+   1070
+  ],
+  "text_height": 49
+ },
+ {
+  "id": "chart_80#1",
+  "item_id": "chart_80",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_80.jpg",
+  "size": [
+   1800,
+   1200
+  ],
+  "target_text": "BROOKLYN",
+  "conf": 0.829,
+  "gold_box": [
+   1415,
+   1027,
+   1540,
+   1105
+  ],
+  "text_height": 78
+ },
+ {
+  "id": "chart_81#0",
+  "item_id": "chart_81",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_81.jpg",
+  "size": [
+   2646,
+   3400
+  ],
+  "target_text": "Africa",
+  "conf": 0.857,
+  "gold_box": [
+   2257,
+   3002,
+   2313,
+   3143
+  ],
+  "text_height": 141
+ },
+ {
+  "id": "chart_81#1",
+  "item_id": "chart_81",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_81.jpg",
+  "size": [
+   2646,
+   3400
+  ],
+  "target_text": "China",
+  "conf": 0.831,
+  "gold_box": [
+   779,
+   437,
+   848,
+   601
+  ],
+  "text_height": 164
+ },
+ {
+  "id": "chart_81#2",
+  "item_id": "chart_81",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_81.jpg",
+  "size": [
+   2646,
+   3400
+  ],
+  "target_text": "(historical",
+  "conf": 0.871,
+  "gold_box": [
+   1505,
+   3035,
+   1561,
+   3249
+  ],
+  "text_height": 214
+ },
+ {
+  "id": "chart_81#3",
+  "item_id": "chart_81",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_81.jpg",
+  "size": [
+   2646,
+   3400
+  ],
+  "target_text": "Myanmar",
+  "conf": 0.833,
+  "gold_box": [
+   1256,
+   1144,
+   1330,
+   1378
+  ],
+  "text_height": 234
+ },
+ {
+  "id": "chart_82#0",
+  "item_id": "chart_82",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_82.jpg",
+  "size": [
+   2373,
+   2748
+  ],
+  "target_text": "Conscientiousandcommittedtotheirfirm",
+  "conf": 0.916,
+  "gold_box": [
+   182,
+   2153,
+   919,
+   2183
+  ],
+  "text_height": 30
+ },
+ {
+  "id": "chart_82#1",
+  "item_id": "chart_82",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_82.jpg",
+  "size": [
+   2373,
+   2748
+  ],
+  "target_text": "sixteentypesintheUnitedStatespopulation.",
+  "conf": 0.931,
+  "gold_box": [
+   786,
+   640,
+   1592,
+   676
+  ],
+  "text_height": 36
+ },
+ {
+  "id": "chart_82#2",
+  "item_id": "chart_82",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_82.jpg",
+  "size": [
+   2373,
+   2748
+  ],
+  "target_text": "@chanjaggamazingdesign&flare'vatious'viz,puttingforthwhat",
+  "conf": 0.932,
+  "gold_box": [
+   1214,
+   301,
+   2227,
+   338
+  ],
+  "text_height": 37
+ },
+ {
+  "id": "chart_82#3",
+  "item_id": "chart_82",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_82.jpg",
+  "size": [
+   2373,
+   2748
+  ],
+  "target_text": "Seek meaning and connection in ideas,",
+  "conf": 0.887,
+  "gold_box": [
+   211,
+   1929,
+   887,
+   1969
+  ],
+  "text_height": 40
+ },
+ {
+  "id": "chart_83#0",
+  "item_id": "chart_83",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_83.jpg",
+  "size": [
+   840,
+   1016
+  ],
+  "target_text": "Note:BasedonrespondentswhoprovidedavalidTikTokhandle.",
+  "conf": 0.931,
+  "gold_box": [
+   6,
+   810,
+   586,
+   829
+  ],
+  "text_height": 19
+ },
+ {
+  "id": "chart_83#1",
+  "item_id": "chart_83",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_83.jpg",
+  "size": [
+   840,
+   1016
+  ],
+  "target_text": "userinoursurvey,sized",
+  "conf": 0.831,
+  "gold_box": [
+   310,
+   345,
+   551,
+   368
+  ],
+  "text_height": 23
+ },
+ {
+  "id": "chart_84#0",
+  "item_id": "chart_84",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_84.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "@AdditionalInformation",
+  "conf": 0.861,
+  "gold_box": [
+   27,
+   515,
+   168,
+   527
+  ],
+  "text_height": 12
+ },
+ {
+  "id": "chart_84#1",
+  "item_id": "chart_84",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_84.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "Google, Alibaba, Tencet",
+  "conf": 0.924,
+  "gold_box": [
+   143,
+   429,
+   291,
+   445
+  ],
+  "text_height": 16
+ },
+ {
+  "id": "chart_86#0",
+  "item_id": "chart_86",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_86.jpg",
+  "size": [
+   557,
+   800
+  ],
+  "target_text": "Re sult in m illion euro",
+  "conf": 0.927,
+  "gold_box": [
+   260,
+   41,
+   368,
+   55
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "chart_86#1",
+  "item_id": "chart_86",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_86.jpg",
+  "size": [
+   557,
+   800
+  ],
+  "target_text": "2004",
+  "conf": 0.8,
+  "gold_box": [
+   95,
+   342,
+   110,
+   377
+  ],
+  "text_height": 35
+ },
+ {
+  "id": "chart_87#0",
+  "item_id": "chart_87",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_87.jpg",
+  "size": [
+   800,
+   996
+  ],
+  "target_text": "Republican",
+  "conf": 0.908,
+  "gold_box": [
+   391,
+   173,
+   459,
+   187
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "chart_87#1",
+  "item_id": "chart_87",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_87.jpg",
+  "size": [
+   800,
+   996
+  ],
+  "target_text": "101st Congress, 1989",
+  "conf": 0.896,
+  "gold_box": [
+   641,
+   378,
+   762,
+   395
+  ],
+  "text_height": 17
+ },
+ {
+  "id": "chart_88#0",
+  "item_id": "chart_88",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_88.jpg",
+  "size": [
+   557,
+   800
+  ],
+  "target_text": "Year ove r year foo t traffic g rowth (20 20 vs . 2019)",
+  "conf": 0.932,
+  "gold_box": [
+   104,
+   744,
+   350,
+   760
+  ],
+  "text_height": 16
+ },
+ {
+  "id": "chart_88#1",
+  "item_id": "chart_88",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_88.jpg",
+  "size": [
+   557,
+   800
+  ],
+  "target_text": "Showsourcee",
+  "conf": 0.819,
+  "gold_box": [
+   514,
+   27,
+   529,
+   114
+  ],
+  "text_height": 87
+ },
+ {
+  "id": "chart_89#0",
+  "item_id": "chart_89",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_89.jpg",
+  "size": [
+   628,
+   428
+  ],
+  "target_text": "230'000",
+  "conf": 0.804,
+  "gold_box": [
+   36,
+   49,
+   75,
+   63
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "chart_90#0",
+  "item_id": "chart_90",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_90.jpg",
+  "size": [
+   667,
+   639
+  ],
+  "target_text": "ThroughJune21",
+  "conf": 0.918,
+  "gold_box": [
+   109,
+   271,
+   252,
+   327
+  ],
+  "text_height": 56
+ },
+ {
+  "id": "chart_90#1",
+  "item_id": "chart_90",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_90.jpg",
+  "size": [
+   667,
+   639
+  ],
+  "target_text": "THEWALLSTREETJOURNAL.",
+  "conf": 0.916,
+  "gold_box": [
+   466,
+   477,
+   666,
+   550
+  ],
+  "text_height": 73
+ },
+ {
+  "id": "chart_91#0",
+  "item_id": "chart_91",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_91.jpg",
+  "size": [
+   746,
+   800
+  ],
+  "target_text": "Green",
+  "conf": 0.818,
+  "gold_box": [
+   298,
+   182,
+   312,
+   220
+  ],
+  "text_height": 38
+ },
+ {
+  "id": "chart_91#1",
+  "item_id": "chart_91",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_91.jpg",
+  "size": [
+   746,
+   800
+  ],
+  "target_text": "Plaid Cymru",
+  "conf": 0.872,
+  "gold_box": [
+   381,
+   149,
+   398,
+   221
+  ],
+  "text_height": 72
+ },
+ {
+  "id": "chart_94#0",
+  "item_id": "chart_94",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_94.jpg",
+  "size": [
+   557,
+   800
+  ],
+  "target_text": "Deployment in gigawatts",
+  "conf": 0.901,
+  "gold_box": [
+   151,
+   744,
+   276,
+   758
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "chart_94#1",
+  "item_id": "chart_94",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_94.jpg",
+  "size": [
+   557,
+   800
+  ],
+  "target_text": "Germany",
+  "conf": 0.843,
+  "gold_box": [
+   429,
+   270,
+   447,
+   332
+  ],
+  "text_height": 62
+ },
+ {
+  "id": "chart_95#0",
+  "item_id": "chart_95",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_95.jpg",
+  "size": [
+   557,
+   800
+  ],
+  "target_text": "Share of the workfo rce",
+  "conf": 0.909,
+  "gold_box": [
+   158,
+   746,
+   271,
+   759
+  ],
+  "text_height": 13
+ },
+ {
+  "id": "chart_95#1",
+  "item_id": "chart_95",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_95.jpg",
+  "size": [
+   557,
+   800
+  ],
+  "target_text": "Agriculture",
+  "conf": 0.85,
+  "gold_box": [
+   429,
+   451,
+   447,
+   528
+  ],
+  "text_height": 77
+ },
+ {
+  "id": "chart_96#0",
+  "item_id": "chart_96",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_96.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "@AdditionalInformation",
+  "conf": 0.861,
+  "gold_box": [
+   27,
+   515,
+   168,
+   527
+  ],
+  "text_height": 12
+ },
+ {
+  "id": "chart_96#1",
+  "item_id": "chart_96",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_96.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "2016",
+  "conf": 0.8,
+  "gold_box": [
+   514,
+   390,
+   545,
+   403
+  ],
+  "text_height": 13
+ },
+ {
+  "id": "chart_97#0",
+  "item_id": "chart_97",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_97.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "social housing",
+  "conf": 0.911,
+  "gold_box": [
+   169,
+   70,
+   249,
+   82
+  ],
+  "text_height": 12
+ },
+ {
+  "id": "chart_97#1",
+  "item_id": "chart_97",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_97.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "Residential property: privately rented",
+  "conf": 0.895,
+  "gold_box": [
+   48,
+   128,
+   249,
+   141
+  ],
+  "text_height": 13
+ },
+ {
+  "id": "chart_98#0",
+  "item_id": "chart_98",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_98.jpg",
+  "size": [
+   800,
+   1646
+  ],
+  "target_text": "219nf15q fo 19dmun 9p519vA",
+  "conf": 0.815,
+  "gold_box": [
+   292,
+   1477,
+   435,
+   1493
+  ],
+  "text_height": 16
+ },
+ {
+  "id": "chart_98#1",
+  "item_id": "chart_98",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_98.jpg",
+  "size": [
+   800,
+   1646
+  ],
+  "target_text": "CL66C6",
+  "conf": 0.845,
+  "gold_box": [
+   649,
+   516,
+   691,
+   534
+  ],
+  "text_height": 18
+ },
+ {
+  "id": "chart_98#2",
+  "item_id": "chart_98",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_98.jpg",
+  "size": [
+   800,
+   1646
+  ],
+  "target_text": "mobpni> bstinU",
+  "conf": 0.827,
+  "gold_box": [
+   648,
+   716,
+   740,
+   735
+  ],
+  "text_height": 19
+ },
+ {
+  "id": "chart_99#0",
+  "item_id": "chart_99",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_99.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "21.sllob . 2.U noillid ri sunsv s9",
+  "conf": 0.817,
+  "gold_box": [
+   41,
+   250,
+   56,
+   401
+  ],
+  "text_height": 151
+ },
+ {
+  "id": "chart_100#0",
+  "item_id": "chart_100",
+  "category": "chart",
+  "image_path": "data/images/chart/chart_100.jpg",
+  "size": [
+   800,
+   557
+  ],
+  "target_text": "20172018",
+  "conf": 0.872,
+  "gold_box": [
+   286,
+   428,
+   405,
+   443
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "ocr_4#0",
+  "item_id": "ocr_4",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_4.jpg",
+  "size": [
+   868,
+   846
+  ],
+  "target_text": "中华人民共和国机动车驾驶证",
+  "conf": 0.915,
+  "gold_box": [
+   266,
+   157,
+   804,
+   215
+  ],
+  "text_height": 58
+ },
+ {
+  "id": "ocr_4#1",
+  "item_id": "ocr_4",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_4.jpg",
+  "size": [
+   868,
+   846
+  ],
+  "target_text": "证号125696197781259277",
+  "conf": 0.888,
+  "gold_box": [
+   345,
+   229,
+   752,
+   288
+  ],
+  "text_height": 59
+ },
+ {
+  "id": "ocr_8#0",
+  "item_id": "ocr_8",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_8.jpg",
+  "size": [
+   1024,
+   768
+  ],
+  "target_text": "22.04.2014 06:40",
+  "conf": 0.841,
+  "gold_box": [
+   655,
+   665,
+   984,
+   700
+  ],
+  "text_height": 35
+ },
+ {
+  "id": "ocr_9#0",
+  "item_id": "ocr_9",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_9.jpg",
+  "size": [
+   1024,
+   683
+  ],
+  "target_text": "MinotWilliston-B",
+  "conf": 0.819,
+  "gold_box": [
+   488,
+   426,
+   575,
+   439
+  ],
+  "text_height": 13
+ },
+ {
+  "id": "ocr_9#1",
+  "item_id": "ocr_9",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_9.jpg",
+  "size": [
+   1024,
+   683
+  ],
+  "target_text": "FAMILY DEALERSHIPS",
+  "conf": 0.872,
+  "gold_box": [
+   486,
+   405,
+   607,
+   426
+  ],
+  "text_height": 21
+ },
+ {
+  "id": "ocr_10#0",
+  "item_id": "ocr_10",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_10.jpg",
+  "size": [
+   2880,
+   3840
+  ],
+  "target_text": "TKR-46",
+  "conf": 0.828,
+  "gold_box": [
+   925,
+   1872,
+   1000,
+   1905
+  ],
+  "text_height": 33
+ },
+ {
+  "id": "ocr_10#1",
+  "item_id": "ocr_10",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_10.jpg",
+  "size": [
+   2880,
+   3840
+  ],
+  "target_text": "GJ010Y6855",
+  "conf": 0.801,
+  "gold_box": [
+   1120,
+   1976,
+   1219,
+   2012
+  ],
+  "text_height": 36
+ },
+ {
+  "id": "ocr_11#0",
+  "item_id": "ocr_11",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_11.jpg",
+  "size": [
+   3120,
+   4160
+  ],
+  "target_text": "CARRIER",
+  "conf": 0.802,
+  "gold_box": [
+   2229,
+   1781,
+   2552,
+   1883
+  ],
+  "text_height": 102
+ },
+ {
+  "id": "ocr_11#1",
+  "item_id": "ocr_11",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_11.jpg",
+  "size": [
+   3120,
+   4160
+  ],
+  "target_text": "EICHER",
+  "conf": 0.802,
+  "gold_box": [
+   1284,
+   1588,
+   2113,
+   1746
+  ],
+  "text_height": 158
+ },
+ {
+  "id": "ocr_13#0",
+  "item_id": "ocr_13",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_13.jpg",
+  "size": [
+   4032,
+   3024
+  ],
+  "target_text": "出差人（如需）",
+  "conf": 0.805,
+  "gold_box": [
+   2256,
+   1271,
+   2528,
+   1323
+  ],
+  "text_height": 52
+ },
+ {
+  "id": "ocr_13#1",
+  "item_id": "ocr_13",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_13.jpg",
+  "size": [
+   4032,
+   3024
+  ],
+  "target_text": "审核人（如需）",
+  "conf": 0.813,
+  "gold_box": [
+   3623,
+   1293,
+   3903,
+   1345
+  ],
+  "text_height": 52
+ },
+ {
+  "id": "ocr_13#2",
+  "item_id": "ocr_13",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_13.jpg",
+  "size": [
+   4032,
+   3024
+  ],
+  "target_text": "事项说明：2020年4月-6月市内差旅费",
+  "conf": 0.906,
+  "gold_box": [
+   3206,
+   2545,
+   3935,
+   2603
+  ],
+  "text_height": 58
+ },
+ {
+  "id": "ocr_13#3",
+  "item_id": "ocr_13",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_13.jpg",
+  "size": [
+   4032,
+   3024
+  ],
+  "target_text": "住宿费伙食补贴交通补贴其他补贴",
+  "conf": 0.914,
+  "gold_box": [
+   1106,
+   2305,
+   1838,
+   2369
+  ],
+  "text_height": 64
+ },
+ {
+  "id": "ocr_14#0",
+  "item_id": "ocr_14",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_14.jpg",
+  "size": [
+   2592,
+   1944
+  ],
+  "target_text": "92510802MA66N7",
+  "conf": 0.834,
+  "gold_box": [
+   1154,
+   1005,
+   1351,
+   1077
+  ],
+  "text_height": 72
+ },
+ {
+  "id": "ocr_14#1",
+  "item_id": "ocr_14",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_14.jpg",
+  "size": [
+   2592,
+   1944
+  ],
+  "target_text": "国家税务总局",
+  "conf": 0.851,
+  "gold_box": [
+   1045,
+   1267,
+   1078,
+   1407
+  ],
+  "text_height": 140
+ },
+ {
+  "id": "ocr_14#2",
+  "item_id": "ocr_14",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_14.jpg",
+  "size": [
+   2592,
+   1944
+  ],
+  "target_text": "发票号码0263",
+  "conf": 0.85,
+  "gold_box": [
+   1215,
+   1339,
+   1267,
+   1598
+  ],
+  "text_height": 259
+ },
+ {
+  "id": "ocr_14#3",
+  "item_id": "ocr_14",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_14.jpg",
+  "size": [
+   2592,
+   1944
+  ],
+  "target_text": "（加盖发票专用章有效",
+  "conf": 0.838,
+  "gold_box": [
+   1425,
+   1199,
+   1461,
+   1472
+  ],
+  "text_height": 273
+ },
+ {
+  "id": "ocr_15#0",
+  "item_id": "ocr_15",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_15.jpg",
+  "size": [
+   2000,
+   2666
+  ],
+  "target_text": "2020/7/3",
+  "conf": 0.824,
+  "gold_box": [
+   1246,
+   356,
+   1281,
+   488
+  ],
+  "text_height": 132
+ },
+ {
+  "id": "ocr_15#1",
+  "item_id": "ocr_15",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_15.jpg",
+  "size": [
+   2000,
+   2666
+  ],
+  "target_text": "305燃油费",
+  "conf": 0.815,
+  "gold_box": [
+   1227,
+   2254,
+   1263,
+   2398
+  ],
+  "text_height": 144
+ },
+ {
+  "id": "ocr_15#2",
+  "item_id": "ocr_15",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_15.jpg",
+  "size": [
+   2000,
+   2666
+  ],
+  "target_text": "事项说明：差旅费",
+  "conf": 0.861,
+  "gold_box": [
+   1635,
+   193,
+   1672,
+   432
+  ],
+  "text_height": 239
+ },
+ {
+  "id": "ocr_15#3",
+  "item_id": "ocr_15",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_15.jpg",
+  "size": [
+   2000,
+   2666
+  ],
+  "target_text": "2020/7/3港口-上思-港口",
+  "conf": 0.868,
+  "gold_box": [
+   1244,
+   514,
+   1280,
+   841
+  ],
+  "text_height": 327
+ },
+ {
+  "id": "ocr_19#0",
+  "item_id": "ocr_19",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_19.jpg",
+  "size": [
+   750,
+   500
+  ],
+  "target_text": "atal Carbohydrate",
+  "conf": 0.902,
+  "gold_box": [
+   89,
+   221,
+   214,
+   236
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "ocr_19#1",
+  "item_id": "ocr_19",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_19.jpg",
+  "size": [
+   750,
+   500
+  ],
+  "target_text": "DietaryFiber3g",
+  "conf": 0.896,
+  "gold_box": [
+   111,
+   198,
+   208,
+   216
+  ],
+  "text_height": 18
+ },
+ {
+  "id": "ocr_20#0",
+  "item_id": "ocr_20",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_20.jpg",
+  "size": [
+   864,
+   1296
+  ],
+  "target_text": "9100544260074",
+  "conf": 0.903,
+  "gold_box": [
+   58,
+   771,
+   229,
+   804
+  ],
+  "text_height": 33
+ },
+ {
+  "id": "ocr_20#1",
+  "item_id": "ocr_20",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_20.jpg",
+  "size": [
+   864,
+   1296
+  ],
+  "target_text": "Total discount",
+  "conf": 0.884,
+  "gold_box": [
+   40,
+   1045,
+   231,
+   1079
+  ],
+  "text_height": 34
+ },
+ {
+  "id": "ocr_22#0",
+  "item_id": "ocr_22",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_22.jpg",
+  "size": [
+   756,
+   1008
+  ],
+  "target_text": "Areti Camping&",
+  "conf": 0.885,
+  "gold_box": [
+   511,
+   665,
+   622,
+   681
+  ],
+  "text_height": 16
+ },
+ {
+  "id": "ocr_22#1",
+  "item_id": "ocr_22",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_22.jpg",
+  "size": [
+   756,
+   1008
+  ],
+  "target_text": "IN THEFOOTSTEPS OF",
+  "conf": 0.848,
+  "gold_box": [
+   256,
+   369,
+   446,
+   392
+  ],
+  "text_height": 23
+ },
+ {
+  "id": "ocr_24#0",
+  "item_id": "ocr_24",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_24.jpg",
+  "size": [
+   400,
+   371
+  ],
+  "target_text": "Hitratos de carbone",
+  "conf": 0.823,
+  "gold_box": [
+   209,
+   157,
+   342,
+   192
+  ],
+  "text_height": 35
+ },
+ {
+  "id": "ocr_24#1",
+  "item_id": "ocr_24",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_24.jpg",
+  "size": [
+   400,
+   371
+  ],
+  "target_text": "telas cuales saturatas",
+  "conf": 0.843,
+  "gold_box": [
+   177,
+   178,
+   334,
+   221
+  ],
+  "text_height": 43
+ },
+ {
+  "id": "ocr_28#0",
+  "item_id": "ocr_28",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_28.jpg",
+  "size": [
+   3120,
+   4160
+  ],
+  "target_text": "3.文本挖掘、语音及图像的识别。",
+  "conf": 0.88,
+  "gold_box": [
+   240,
+   2368,
+   2292,
+   2530
+  ],
+  "text_height": 162
+ },
+ {
+  "id": "ocr_28#1",
+  "item_id": "ocr_28",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_28.jpg",
+  "size": [
+   3120,
+   4160
+  ],
+  "target_text": "2.参与推荐算法的研发和优化：",
+  "conf": 0.874,
+  "gold_box": [
+   225,
+   2116,
+   2115,
+   2282
+  ],
+  "text_height": 166
+ },
+ {
+  "id": "ocr_28#2",
+  "item_id": "ocr_28",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_28.jpg",
+  "size": [
+   3120,
+   4160
+  ],
+  "target_text": "性进行精细化运营：",
+  "conf": 0.859,
+  "gold_box": [
+   225,
+   1862,
+   1407,
+   2031
+  ],
+  "text_height": 169
+ },
+ {
+  "id": "ocr_28#3",
+  "item_id": "ocr_28",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_28.jpg",
+  "size": [
+   3120,
+   4160
+  ],
+  "target_text": "1.参与珍爱网用户的生命周",
+  "conf": 0.866,
+  "gold_box": [
+   219,
+   1595,
+   1958,
+   1782
+  ],
+  "text_height": 187
+ },
+ {
+  "id": "ocr_30#0",
+  "item_id": "ocr_30",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_30.jpg",
+  "size": [
+   1563,
+   1574
+  ],
+  "target_text": "BBELL BBEEDIVC",
+  "conf": 0.809,
+  "gold_box": [
+   1435,
+   577,
+   1517,
+   591
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "ocr_30#1",
+  "item_id": "ocr_30",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_30.jpg",
+  "size": [
+   1563,
+   1574
+  ],
+  "target_text": "Y3/00M MIL",
+  "conf": 0.823,
+  "gold_box": [
+   1453,
+   917,
+   1515,
+   932
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "ocr_30#2",
+  "item_id": "ocr_30",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_30.jpg",
+  "size": [
+   1563,
+   1574
+  ],
+  "target_text": "VE/OMMI THAUT2",
+  "conf": 0.801,
+  "gold_box": [
+   1426,
+   496,
+   1517,
+   513
+  ],
+  "text_height": 17
+ },
+ {
+  "id": "ocr_30#3",
+  "item_id": "ocr_30",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_30.jpg",
+  "size": [
+   1563,
+   1574
+  ],
+  "target_text": "DVAECOCKBOW",
+  "conf": 0.84,
+  "gold_box": [
+   1438,
+   616,
+   1517,
+   633
+  ],
+  "text_height": 17
+ },
+ {
+  "id": "ocr_31#0",
+  "item_id": "ocr_31",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_31.jpg",
+  "size": [
+   1200,
+   1600
+  ],
+  "target_text": "BVDIOHEVDVTBNWBOX2EI",
+  "conf": 0.827,
+  "gold_box": [
+   263,
+   1190,
+   1046,
+   1256
+  ],
+  "text_height": 66
+ },
+ {
+  "id": "ocr_32#0",
+  "item_id": "ocr_32",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_32.jpg",
+  "size": [
+   1600,
+   1200
+  ],
+  "target_text": "LENGTH LIMIT",
+  "conf": 0.843,
+  "gold_box": [
+   843,
+   769,
+   974,
+   786
+  ],
+  "text_height": 17
+ },
+ {
+  "id": "ocr_32#1",
+  "item_id": "ocr_32",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_32.jpg",
+  "size": [
+   1600,
+   1200
+  ],
+  "target_text": "BETWEENSUNSETANDSUNRISEMUSTPARK",
+  "conf": 0.911,
+  "gold_box": [
+   598,
+   715,
+   997,
+   735
+  ],
+  "text_height": 20
+ },
+ {
+  "id": "ocr_32#2",
+  "item_id": "ocr_32",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_32.jpg",
+  "size": [
+   1600,
+   1200
+  ],
+  "target_text": "www.HuntFishVA.com",
+  "conf": 0.898,
+  "gold_box": [
+   465,
+   1105,
+   718,
+   1128
+  ],
+  "text_height": 23
+ },
+ {
+  "id": "ocr_32#3",
+  "item_id": "ocr_32",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_32.jpg",
+  "size": [
+   1600,
+   1200
+  ],
+  "target_text": "Largemouth Bass",
+  "conf": 0.862,
+  "gold_box": [
+   369,
+   792,
+   529,
+   818
+  ],
+  "text_height": 26
+ },
+ {
+  "id": "ocr_34#0",
+  "item_id": "ocr_34",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_34.jpg",
+  "size": [
+   1024,
+   768
+  ],
+  "target_text": "eum bildende",
+  "conf": 0.811,
+  "gold_box": [
+   597,
+   628,
+   743,
+   652
+  ],
+  "text_height": 24
+ },
+ {
+  "id": "ocr_34#1",
+  "item_id": "ocr_34",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_34.jpg",
+  "size": [
+   1024,
+   768
+  ],
+  "target_text": "chumann-Haus",
+  "conf": 0.852,
+  "gold_box": [
+   565,
+   593,
+   723,
+   620
+  ],
+  "text_height": 27
+ },
+ {
+  "id": "ocr_35#0",
+  "item_id": "ocr_35",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_35.jpg",
+  "size": [
+   749,
+   251
+  ],
+  "target_text": "Cultural EventsDivision",
+  "conf": 0.867,
+  "gold_box": [
+   427,
+   117,
+   596,
+   131
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "ocr_35#1",
+  "item_id": "ocr_35",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_35.jpg",
+  "size": [
+   749,
+   251
+  ],
+  "target_text": "ArtExhibitions",
+  "conf": 0.807,
+  "gold_box": [
+   448,
+   20,
+   554,
+   35
+  ],
+  "text_height": 15
+ },
+ {
+  "id": "ocr_37#0",
+  "item_id": "ocr_37",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_37.jpg",
+  "size": [
+   1080,
+   1920
+  ],
+  "target_text": "201145",
+  "conf": 0.854,
+  "gold_box": [
+   928,
+   1022,
+   1074,
+   1067
+  ],
+  "text_height": 45
+ },
+ {
+  "id": "ocr_37#1",
+  "item_id": "ocr_37",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_37.jpg",
+  "size": [
+   1080,
+   1920
+  ],
+  "target_text": "FROZEN CHICKEN BRFAST",
+  "conf": 0.857,
+  "gold_box": [
+   567,
+   1078,
+   1074,
+   1127
+  ],
+  "text_height": 49
+ },
+ {
+  "id": "ocr_37#2",
+  "item_id": "ocr_37",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_37.jpg",
+  "size": [
+   1080,
+   1920
+  ],
+  "target_text": "23.37",
+  "conf": 0.827,
+  "gold_box": [
+   397,
+   1133,
+   544,
+   1184
+  ],
+  "text_height": 51
+ },
+ {
+  "id": "ocr_37#3",
+  "item_id": "ocr_37",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_37.jpg",
+  "size": [
+   1080,
+   1920
+  ],
+  "target_text": "20.36",
+  "conf": 0.802,
+  "gold_box": [
+   399,
+   1238,
+   547,
+   1290
+  ],
+  "text_height": 52
+ },
+ {
+  "id": "ocr_38#0",
+  "item_id": "ocr_38",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_38.jpg",
+  "size": [
+   762,
+   1000
+  ],
+  "target_text": "300406018",
+  "conf": 0.874,
+  "gold_box": [
+   1,
+   953,
+   81,
+   967
+  ],
+  "text_height": 14
+ },
+ {
+  "id": "ocr_38#1",
+  "item_id": "ocr_38",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_38.jpg",
+  "size": [
+   762,
+   1000
+  ],
+  "target_text": "PRODUCED EROM B&W WEB SITE",
+  "conf": 0.855,
+  "gold_box": [
+   0,
+   967,
+   234,
+   984
+  ],
+  "text_height": 17
+ },
+ {
+  "id": "ocr_44#0",
+  "item_id": "ocr_44",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_44.jpg",
+  "size": [
+   609,
+   300
+  ],
+  "target_text": "般式 二次项系数一次项系数常数项",
+  "conf": 0.904,
+  "gold_box": [
+   34,
+   218,
+   333,
+   238
+  ],
+  "text_height": 20
+ },
+ {
+  "id": "ocr_44#1",
+  "item_id": "ocr_44",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_44.jpg",
+  "size": [
+   609,
+   300
+  ],
+  "target_text": "三、填表，把下列一元二次方程化成一般式，并填上各项的系数和常数项，",
+  "conf": 0.932,
+  "gold_box": [
+   50,
+   261,
+   593,
+   289
+  ],
+  "text_height": 28
+ },
+ {
+  "id": "ocr_45#0",
+  "item_id": "ocr_45",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_45.jpg",
+  "size": [
+   500,
+   375
+  ],
+  "target_text": "生产零件个数",
+  "conf": 0.825,
+  "gold_box": [
+   224,
+   181,
+   327,
+   204
+  ],
+  "text_height": 23
+ },
+ {
+  "id": "ocr_45#1",
+  "item_id": "ocr_45",
+  "category": "ocr",
+  "image_path": "data/images/ocr/ocr_45.jpg",
+  "size": [
+   500,
+   375
+  ],
+  "target_text": "生产工个零件，请按要求解决下列问题",
+  "conf": 0.851,
+  "gold_box": [
+   91,
+   108,
+   347,
+   135
+  ],
+  "text_height": 27
+ }
+]

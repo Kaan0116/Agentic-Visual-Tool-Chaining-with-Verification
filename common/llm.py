@@ -159,6 +159,18 @@ _ANTHROPIC_FALLBACK_MODELS = ("claude-opus-5-5", "claude-opus-5", "claude-fable-
                               "claude-fable-5-1", "claude-sonnet-5-5")
 
 
+def _http_client_for_patched_ssl(anthropic_mod):
+    """pip-system-certs gibi paketler Python açılışında ssl.SSLContext'i truststore ile değiştirir.
+    anthropic SDK'nın HTTP katmanı (httpx2) bunun üstüne kendi truststore'unu kurunca TLS kurulumu
+    sonsuz özyinelemeye girer ("Connection error"). Böyle bir durumda, zaten sistem sertifika
+    deposunu kullanan bu SSLContext'i doğrudan veriyoruz. Yama yoksa None: SDK varsayılanı kullanılır."""
+    import ssl
+
+    if "truststore" not in (getattr(ssl.SSLContext, "__module__", "") or ""):
+        return None
+    return anthropic_mod.DefaultHttpxClient(verify=ssl.create_default_context())
+
+
 class AnthropicBackend(_Backend):
     def __init__(self, cfg: dict):
         import anthropic
@@ -167,7 +179,8 @@ class AnthropicBackend(_Backend):
         self.model = cfg["model"]
         a = cfg.get("anthropic") or {}
         # SDK'nın kendi retry'ını kapatıyoruz: retry + loglama bizim döngümüzde.
-        self.client = anthropic.Anthropic(timeout=cfg.get("timeout_s", 120), max_retries=0)
+        self.client = anthropic.Anthropic(timeout=cfg.get("timeout_s", 120), max_retries=0,
+                                          http_client=_http_client_for_patched_ssl(anthropic))
         self.effort = a.get("effort")
         # Not: güncel Claude modelleri/SDK temperature/seed kabul etmez; tekrarlanabilirlik
         # disk önbelleği (cache_dir) ile sağlanır.
