@@ -1,0 +1,16 @@
+{
+  "seed": 42,
+  "dev_ratio": 0.3,
+  "counts": {
+    "dev": {
+      "ocr": 15,
+      "counting": 26,
+      "chart": 30
+    },
+    "test": {
+      "ocr": 35,
+      "counting": 59,
+      "chart": 70
+    }
+  }
+}
