@@ -71,6 +71,8 @@ Notlar:
 | `pricing` | USD / 1M token; maliyet hesabı buradan |
 | `agent.max_steps` | Planner adım sınırı N (varsayılan 6) |
 | `agent.tool_timeout_s` | Araç başına süre sınırı |
+| `agent.draft_first` | `true` (v3): önce araçsız bakış (baseline ile aynı çağrı) = taslak; planner taslağı araçlarla kontrol eder |
+| `agent.change_policy` | `verifier`: taslaktan farklı cevap yalnızca verifier onaylarsa ya da taslağı reddettiyse geçer, yoksa taslak korunur (`stopped_by=kept_draft`). `free`: planner'ın son cevabı |
 | `agent.min_tool_calls` | >0: planner bu kadar başarılı araç çağrısı yapmadan cevap veremez (son adım hariç). CLI: `--min-tool-calls` |
 | `agent.show_step_budget` | `false` (varsayılan): ara adımlarda "Step i", son adımda "Step N of N". Farklı N'li koşular önbelleği paylaşır |
 

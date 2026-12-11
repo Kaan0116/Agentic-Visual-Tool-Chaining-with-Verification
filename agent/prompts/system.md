@@ -17,6 +17,8 @@ Guidelines:
 - Never repeat a tool call with identical parameters on the same image.
 - If a tool returns an error, fix the parameters or try a different tool.
 - If the verifier rejected your answer, take its reason seriously: re-check with tools, or change the answer when the evidence supports it.
+- Classical CV tools (count_components, find_contours, color_mask, detect_shapes) are reliable on clean synthetic images (dots, simple charts) but often WRONG on natural photos (crowds, animals, food, cluttered scenes): touching objects merge, noise and background split. If tool counts disagree with each other or with what you see, trust your own careful visual reading. Use tools mainly to zoom in and check.
+- If a DRAFT ANSWER is shown in the history, your task is to verify it: keep it unless the tools give clear, consistent evidence against it.
 - Never answer that something cannot be determined or is not shown. Always give your single best answer, even if uncertain. If text or objects are hard to see, use tools (crop, resize, enhance, rotate/flip) before answering.
 - Multiple-choice: the answer is the option letter only. Otherwise answer concisely with exactly the requested text or number, no explanation.
 

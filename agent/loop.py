@@ -12,6 +12,17 @@ Durma kuralları:
 agent.min_tool_calls = k > 0 ise planner en az k başarılı araç çağrısı yapmadan verdiği cevap reddedilir
 (adım "premature_answer" olarak sayılır, verifier'a gitmez). Son adımda bu kural uygulanmaz.
 
+Önce-bak-sonra-doğrula (agent.draft_first, varsayılan açık; v3):
+  0. Taslak: model görsele araçsız bir kez bakıp cevap verir (baseline ile BİREBİR aynı çağrı; önbellek
+     paylaşılır). Taslak hemen verifier'a gider: onaylanırsa durulur (stopped_by="verified").
+  1. Planner, taslağı araçlarla kontrol eder (en az min_tool_calls araç), sonra cevap verir.
+  2. Değişiklik kapısı (agent.change_policy="verifier"): planner'ın cevabı taslaktan farklıysa ve verifier
+     bu yeni cevabı onaylamadıysa (ve taslağı reddetmediyse) taslak korunur -> stopped_by="kept_draft".
+     Gerekçe (v2 dev koşusu): klasik CV araçları doğal fotoğraflarda yanlış sayılar üretiyor, planner bunlara
+     takılıp doğru ilk izlenimini bozuyordu (ajan %23.9 < baseline %38.0). "free" = eski davranış.
+  3. Güvenlik ağı: döngü geçerli bir cevap üretmeden biterse taslak kullanılır.
+  Verifier kapalıyken (ablation) kapı yoktur: planner'ın cevabı aynen kabul edilir.
+
 Bir "adım" = bir planner kararı (araç çağrısı ya da cevap). Son adımda araçlar
 kapatılır ve planner cevap vermeye zorlanır, böylece max_steps'te de bir aday olur.
 """
@@ -92,6 +103,8 @@ class Agent:
         self.max_repeats = int(acfg.get("max_repeats", 2))
         self.min_tool_calls = int(acfg.get("min_tool_calls", 0) or 0)
         self.auto_original_frame = bool(acfg.get("auto_original_frame", True))
+        self.draft_first = bool(acfg.get("draft_first", False))  # config.yaml'da açık
+        self.change_policy = str(acfg.get("change_policy", "verifier"))
         self._warned: set[str] = set()
         self.writer = TraceWriter(run_id or new_run_id(), acfg.get("runs_dir", "runs")) if save_trace else None
         if self.writer:
@@ -105,6 +118,32 @@ class Agent:
             if ev.kind == "result":
                 result = ev.result
         return result
+
+    def _draft(self, hidden: Item, original: np.ndarray, steps: list) -> Iterator[AgentEvent]:
+        """Araçsız ilk bakış (baseline ile aynı çağrı). Taslak cevabı döndürür (generator return), yoksa None."""
+        from agent.planner import normalize_answer_format
+        from baseline.baseline import answer_full
+        try:
+            ans, thought, _ = answer_full(hidden, image=original, llm=self.llm, config=self.config)
+        except LLMError as e:
+            log.warning("taslak alınamadı (%s): %s", hidden.id, e)
+            return None
+        fixed, err = normalize_answer_format(ans, (hidden.meta or {}).get("options"))
+        draft = fixed if not err else None
+        step = Step(-1, thought, "draft", {"answer": ans if draft is None else draft},
+                    "direct look at the image, no tools" + ("" if draft else f"; unusable draft: {err}"),
+                    error=None if draft else "invalid_draft")
+        steps.append(step)
+        yield AgentEvent("step", step)
+        return draft
+
+    @staticmethod
+    def _safe_verify(verifier, hidden, original, cand, steps, item_id) -> VerifyResult:
+        try:
+            return verifier.verify(hidden, original, cand, list(steps))
+        except Exception as e:  # noqa: BLE001
+            log.exception("Verifier hatası (%s)", item_id)
+            return VerifyResult(ok=False, reason=f"VERIFIER HATASI: {type(e).__name__}: {e}")
 
     def iter_run(self, item: Item, max_steps: Optional[int] = None, use_verifier: bool = True,
                  image: Optional[np.ndarray] = None, min_tool_calls: Optional[int] = None) -> Iterator[AgentEvent]:
@@ -127,7 +166,32 @@ class Agent:
         n_repeats = 0
         stopped_by = "max_steps"
 
+        draft: Optional[str] = None
+        accepted: set[str] = set()
+        max_steps_cfg = max_steps
         with track_usage() as usage:
+            if self.draft_first:
+                draft = yield from self._draft(hidden, original, steps)
+            if draft is not None:
+                candidate = draft
+                vr = self._safe_verify(verifier, hidden, original, draft, steps, item.id) if verifier else None
+                steps[-1].verifier = vr
+                if vr is not None and vr.ok:
+                    accepted.add(draft)
+                    stopped_by = "verified"
+                    max_steps = 0  # döngüye girme
+                elif vr is not None and not (vr.evidence or {}).get("unverifiable") and not vr.reason.startswith(
+                        "VERIFIER HATASI"):
+                    rejected.add(draft)
+                    fb = f"Your draft answer {draft!r} was REJECTED by the verifier: {vr.reason}"
+                    if vr.suggested_answer:
+                        fb += f" Verifier's suggested answer: {vr.suggested_answer!r}."
+                    feedback.append(fb)
+                else:
+                    feedback.append(
+                        f"Your DRAFT answer from a direct look (no tools) is {draft!r}. Your job now is to CHECK it "
+                        f"with tools. Keep the draft unless the tools give clear, consistent evidence against it; "
+                        f"classical CV counts and areas are often wrong on natural photos. Then answer.")
             for i in range(max_steps):
                 final_step = i == max_steps - 1
                 specs = self.executor.specs()
@@ -202,7 +266,7 @@ class Agent:
 
                 # --- cevap
                 cand = d.answer
-                n_tools_ok = sum(1 for s in steps if s.tool not in ("answer", "invalid", "error") and not s.error)
+                n_tools_ok = sum(1 for s in steps if s.tool not in ("answer", "invalid", "error", "draft") and not s.error)
                 if n_tools_ok < min_tools and not final_step:
                     # Araç kullanmadan erken cevap: aday sayılmaz (verifier'a gitmez), planner'a geri bildirim
                     step = Step(i, d.thought, "answer", {"answer": cand},
@@ -243,6 +307,7 @@ class Agent:
                 steps.append(step)
                 yield AgentEvent("step", step)
                 if vr.ok:
+                    accepted.add(cand)
                     stopped_by = "verified"
                     break
                 if (vr.evidence or {}).get("unverifiable"):
@@ -256,12 +321,23 @@ class Agent:
                     fb += f" Verifier's suggested answer: {vr.suggested_answer!r}."
                 feedback.append(fb)
 
+        # Değişiklik kapısı ve güvenlik ağı (yalnızca taslak varsa)
+        final_from = "planner"
+        if draft is not None:
+            if not candidate:
+                candidate, final_from = draft, "draft_fallback"
+            elif (verifier is not None and self.change_policy == "verifier" and candidate != draft
+                  and candidate not in accepted and draft not in rejected):
+                candidate, final_from, stopped_by = draft, "kept_draft", "kept_draft"
+            elif candidate == draft:
+                final_from = "draft"
         result = Result(
             item_id=item.id, final_answer=candidate or "", steps=steps, n_calls=usage.n_calls,
             cost_usd=usage.cost_usd, stopped_by=stopped_by,
             meta={"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
                   "elapsed_s": round(time.perf_counter() - t_start, 3), "model": self.llm.model,
-                  "provider": self.llm.provider, "max_steps": max_steps, "use_verifier": use_verifier, "min_tool_calls": min_tools,
+                  "provider": self.llm.provider, "max_steps": max_steps_cfg, "use_verifier": use_verifier, "min_tool_calls": min_tools,
+                  "draft": draft, "final_from": final_from, "change_policy": self.change_policy,
                   "verifier": type(verifier).__name__ if verifier else None,
                   "run_id": self.writer.run_id if self.writer else None})
         if self.writer:

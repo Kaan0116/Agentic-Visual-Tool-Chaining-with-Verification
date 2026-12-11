@@ -106,6 +106,13 @@ class Planner:
             return "(no steps yet)"
         out = []
         for s in steps:
+            if s.tool == "draft":
+                line = f"[0] DRAFT ANSWER (direct look, no tools): {s.params.get('answer', '')!r}"
+                if s.verifier is not None:
+                    v = s.verifier
+                    line += f"\n    verifier: {'ACCEPTED' if v.ok else 'REJECTED'} - {v.reason}"
+                out.append(line)
+                continue
             if s.tool == "answer":
                 line = f"[{s.idx + 1}] thought: {s.thought}\n    ANSWER: {s.params.get('answer', '')!r}"
                 if s.verifier is not None:

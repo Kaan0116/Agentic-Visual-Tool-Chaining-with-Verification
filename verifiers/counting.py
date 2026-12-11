@@ -166,6 +166,9 @@ class CountingVerifier(Verifier):
         self.min_count = int(min_count if min_count is not None else vcfg.get("min_count", 3))
         self.fg_range = tuple(vcfg.get("fg_range", (0.003, 0.6)))
         self.trace_check = bool(vcfg.get("trace_check", True))
+        # v3: iz tutarlılığı yalnızca RET verir. Onay kapalı: ajanın yanlış ölçümü yanlış cevabını "doğruluyordu"
+        # (v2 dev, counting_29: araç 150 -> D=153 onaylandı, gold 177)
+        self.trace_accept = bool(vcfg.get("trace_accept", False))
         self._llm = llm
 
     def _get_llm(self):
@@ -266,6 +269,8 @@ class CountingVerifier(Verifier):
         k = next(iter(supported))
         shown = ", ".join(f"{t} counted {c:g}" for t, c, _ in votes[-3:])
         if k in cand_keys:
+            if not self.trace_accept:
+                return None
             return VerifyResult(ok=True, reason=(f"consistent with your own tool counts ({shown}), which fit only "
                                                  f"option {k}; no independent CV check was possible"), evidence=ev)
         if any_support_cand:

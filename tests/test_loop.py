@@ -200,3 +200,59 @@ def test_box_in_original_frame_runs_on_original_image(tmp_path):
                        tools=[tool2, MockCropTool()])
     agent2.run(make_item(tmp_path / "b"))
     assert tool2.shapes == [(30, 30)]
+
+
+# ---------------------------------------------------------------- v3: önce bak, sonra doğrula
+DRAFT = json.dumps({"thought": "looks like seven", "answer": "7"})
+
+
+class _AcceptSeven:
+    category = "counting"
+
+    def verify(self, item, image, candidate, trace):
+        from common.types import VerifyResult
+        return VerifyResult(ok=candidate == "7", reason="checked")
+
+
+def test_draft_verified_immediately_stops(tmp_path):
+    agent, resp = _agent(tmp_path, [DRAFT], _AcceptSeven(), draft_first=True)
+    r = agent.run(make_item(tmp_path))
+    assert r.steps[0].tool == "draft" and r.steps[0].verifier.ok
+    assert r.stopped_by == "verified" and r.final_answer == "7" and r.n_calls == 1
+    assert r.meta["final_from"] == "draft"
+
+
+def test_unsupported_change_from_draft_is_reverted(tmp_path):
+    # Verifier hiçbir şeyi doğrulayamıyor -> planner'ın farklı cevabı kapıdan geçmez, taslak korunur
+    from common.types import Verifier, VerifyResult
+
+    class Unv(Verifier):
+        category = "counting"
+
+        def verify(self, item, image, candidate, trace):
+            return VerifyResult(ok=False, reason="cannot check", evidence={"unverifiable": True})
+
+    agent, resp = _agent(tmp_path, [DRAFT, CALL_COUNT, {"action": "answer", "answer": "9"}], Unv(),
+                         draft_first=True, min_tool_calls=1)
+    r = agent.run(make_item(tmp_path))
+    assert [s.tool for s in r.steps] == ["draft", "count_blobs", "answer"]
+    assert r.final_answer == "7" and r.stopped_by == "kept_draft" and r.meta["final_from"] == "kept_draft"
+    assert "DRAFT ANSWER" in resp.prompts[1][1] and "CHECK it" in resp.prompts[1][1]
+    # verifier'sız (ablation) kapı yok: planner'ın cevabı geçer
+    agent2, _ = _agent(tmp_path / "b", [DRAFT, CALL_COUNT, {"action": "answer", "answer": "9"}], Unv(),
+                       draft_first=True)
+    r2 = agent2.run(make_item(tmp_path / "b"), use_verifier=False)
+    assert r2.final_answer == "9" and r2.stopped_by == "planner_stop"
+
+
+def test_rejected_draft_allows_change_and_empty_run_falls_back_to_draft(tmp_path):
+    # MockCountVerifier: 7 doğru. Taslak 6 reddedilir -> planner 7 der -> onay
+    bad = json.dumps({"thought": "", "answer": "6"})
+    agent, _ = _agent(tmp_path, [bad, CALL_COUNT, {"action": "answer", "answer": "7"}], MockCountVerifier(),
+                      draft_first=True)
+    r = agent.run(make_item(tmp_path))
+    assert r.steps[0].verifier.ok is False and r.final_answer == "7" and r.stopped_by == "verified"
+    # planner hiç geçerli cevap üretemezse taslak kullanılır
+    agent2, _ = _agent(tmp_path / "c", [DRAFT] + ["garbage"] * 12, None, draft_first=True)
+    r2 = agent2.run(make_item(tmp_path / "c"), max_steps=2)
+    assert r2.final_answer == "7" and r2.meta["final_from"] in ("draft", "draft_fallback")

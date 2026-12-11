@@ -56,6 +56,9 @@ agent:
   max_repeats: 2               # bu kadar tekrar eden çağrıdan sonra planner'a sert uyarı
   min_tool_calls: 1            # >0: planner bu kadar başarılı araç çağrısı yapmadan cevap veremez (son adım hariç).
                                # v2'de 1: ilk dev koşusunda planner araç denemeden pes ediyordu (ocr_32). 0 = serbest
+  draft_first: true            # v3: önce araçsız bak (baseline ile aynı çağrı), sonra araçlarla doğrula
+  change_policy: verifier      # verifier: taslaktan farklı cevap ancak verifier onaylarsa (ya da taslağı reddettiyse)
+                               # geçer, yoksa taslak korunur. free: planner'ın son cevabı (v2 davranışı)
   auto_original_frame: true    # kutu çalışma görselini aşıp orijinale sığıyorsa aracı orijinalde çalıştır (ocr_5:
                                # crop'tan sonra orijinal koordinatlarla ocr çağrısı)
   show_step_budget: false      # true: ara adımlarda "Step i of N". false: yalnız "Step i" -> farklı N'li ablation
@@ -79,6 +82,7 @@ verifiers:
     llm_spec: false            # true: sorudan hedef rengi/parlaklığı/"CV ile sayılabilir mi" LLM'e sorulsun (metin,
                                # 1 çağrı). v2'de kapalı: qwen3:8b'nin tanımı CV sayımını bozuyordu (counting_1:
                                # LLM'siz 113-116 -> onay; LLM'li 113-674 -> doğrulanamadı). Sezgisel tanım kullanılır
+    trace_accept: false        # iz tutarlılığı onay vermesin, yalnızca çelişkide ret versin (v3)
     trace_check: true          # bağımsız CV karar veremezse ajanın kendi sayım araçlarıyla tutarlılık kontrolü
                                # (bağımsız değil; evidence.source="trace_consistency")
     rel_tol: 0.05              # CV tahmin aralığının iki yana genişletilmesi (+ en az ±1)

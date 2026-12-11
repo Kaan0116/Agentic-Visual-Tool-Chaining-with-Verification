@@ -33,7 +33,7 @@ def subgroup(item: Item) -> str:
         return "ocr_cjk" if _CJK.search(text) else "ocr_latin"
     return item.category
 
-NON_TOOL = {"answer", "invalid", "error"}
+NON_TOOL = {"answer", "invalid", "error", "draft"}
 SKIP_FILES = {"config.json"}
 
 

@@ -131,9 +131,13 @@ def test_trace_check_rejects_answer_contradicting_own_tool_count():
     assert r.evidence["source"] == "trace_consistency" and "independent_reason" in r.evidence
 
 
-def test_trace_check_accepts_consistent_answer_but_marks_source():
+def test_trace_check_accept_is_off_by_default_and_marks_source_when_on():
     blank = np.full((200, 200, 3), 255, np.uint8)
-    r = verifier().verify(item(SCENE_Q, RICE), blank, "A", [_count_step(0, 116)])
+    # varsayılan (v3): iz tutarlılığı onay vermez
+    assert outcome(verifier().verify(item(SCENE_Q, RICE), blank, "A", [_count_step(0, 116)])) == "unverifiable"
+    v = verifier()
+    v.trace_accept = True
+    r = v.verify(item(SCENE_Q, RICE), blank, "A", [_count_step(0, 116)])
     assert r.ok and r.evidence["source"] == "trace_consistency"
 
 
