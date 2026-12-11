@@ -167,3 +167,36 @@ def test_step_budget_hidden_until_last_step(tmp_path):
     a3, r3 = _agent(tmp_path / "c", [{"action": "answer", "answer": "7"}], None)
     a3.run(make_item(tmp_path / "c"), max_steps=1)
     assert "Step 1 of 1." in r3.prompts[0][1]
+
+
+def test_box_in_original_frame_runs_on_original_image(tmp_path):
+    # crop sonrası çalışma görseli 30x30; planner orijinal (80x60) koordinatla bölge istiyor -> orijinalde çalışır
+    from common.types import Observation, Tool
+
+    class BoxTool(Tool):
+        name = "boxer"
+        description = "x"
+        params_schema = {"type": "object", "properties": {k: {"type": "number"} for k in ("x1", "y1", "x2", "y2")}}
+
+        def __init__(self):
+            self.shapes = []
+
+        def run(self, image, x1, y1, x2, y2):
+            self.shapes.append(image.shape[:2])
+            return Observation(text="ok")
+
+    tool = BoxTool()
+    call = {"action": "call_tool", "tool": "boxer", "params": {"x1": 40, "y1": 20, "x2": 75, "y2": 55}}
+    agent, resp = _agent(tmp_path, [CROP, call, {"action": "answer", "answer": "7"}], None,
+                         tools=[tool, MockCropTool()])
+    r = agent.run(make_item(tmp_path))
+    assert tool.shapes == [(60, 80)]  # orijinal görsel
+    assert r.steps[1].params.get("source") == "original" and r.steps[1].data.get("_auto_original")
+    assert "ORIGINAL image" in r.steps[1].observation_text
+    # kutu çalışma görseline sığıyorsa dokunulmaz
+    tool2 = BoxTool()
+    small = {"action": "call_tool", "tool": "boxer", "params": {"x1": 1, "y1": 1, "x2": 20, "y2": 20}}
+    agent2, _ = _agent(tmp_path / "b", [CROP, small, {"action": "answer", "answer": "7"}], None,
+                       tools=[tool2, MockCropTool()])
+    agent2.run(make_item(tmp_path / "b"))
+    assert tool2.shapes == [(30, 30)]

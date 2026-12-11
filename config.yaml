@@ -54,8 +54,10 @@ agent:
   send_working_image: true     # planner'a orijinalin yanında güncel çalışma görselini de gönder
   max_obs_chars: 800           # geçmişte gösterilen gözlem metni kırpma uzunluğu
   max_repeats: 2               # bu kadar tekrar eden çağrıdan sonra planner'a sert uyarı
-  min_tool_calls: 0            # >0: planner bu kadar başarılı araç çağrısı yapmadan cevap veremez (son adım hariç).
-                               # 0 = serbest; araçsız cevap oranı eval tablolarında "araçsız" sütununda raporlanır
+  min_tool_calls: 1            # >0: planner bu kadar başarılı araç çağrısı yapmadan cevap veremez (son adım hariç).
+                               # v2'de 1: ilk dev koşusunda planner araç denemeden pes ediyordu (ocr_32). 0 = serbest
+  auto_original_frame: true    # kutu çalışma görselini aşıp orijinale sığıyorsa aracı orijinalde çalıştır (ocr_5:
+                               # crop'tan sonra orijinal koordinatlarla ocr çağrısı)
   show_step_budget: false      # true: ara adımlarda "Step i of N". false: yalnız "Step i" -> farklı N'li ablation
                                # koşuları son adıma kadar aynı prompt'u görür, LLM önbelleği paylaşılır
   planner_max_tokens: null     # null = llm.max_tokens

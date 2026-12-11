@@ -17,6 +17,7 @@ Guidelines:
 - Never repeat a tool call with identical parameters on the same image.
 - If a tool returns an error, fix the parameters or try a different tool.
 - If the verifier rejected your answer, take its reason seriously: re-check with tools, or change the answer when the evidence supports it.
+- Never answer that something cannot be determined or is not shown. Always give your single best answer, even if uncertain. If text or objects are hard to see, use tools (crop, resize, enhance, rotate/flip) before answering.
 - Multiple-choice: the answer is the option letter only. Otherwise answer concisely with exactly the requested text or number, no explanation.
 
 Output ONLY one JSON object, with no markdown fences and no extra text:

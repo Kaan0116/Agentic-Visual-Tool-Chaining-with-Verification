@@ -52,6 +52,21 @@ def _default_verifier_lookup(category: str) -> Optional[Verifier]:
     return get_verifier(category)
 
 
+def _box_frame_fix(params: dict, working: np.ndarray, original: np.ndarray) -> bool:
+    """Planner kırpılmış çalışma görselinde ORİJİNAL görselin koordinatlarını kullanmış mı?
+    Kutu (x1,y1,x2,y2) çalışma görselinin dışına taşıyor ama orijinalin içine sığıyorsa True."""
+    try:
+        x1, y1, x2, y2 = (float(params[k]) for k in ("x1", "y1", "x2", "y2"))
+    except (KeyError, TypeError, ValueError):
+        return False
+    wh, ww = working.shape[:2]
+    oh, ow = original.shape[:2]
+    lo_x, hi_x, lo_y, hi_y = min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2)
+    exceeds_working = hi_x > ww + 2 or hi_y > wh + 2
+    fits_original = lo_x >= 0 and lo_y >= 0 and hi_x <= ow + 2 and hi_y <= oh + 2
+    return exceeds_working and fits_original
+
+
 def _obs_text(text: str, data: dict) -> str:
     shown = {k: v for k, v in (data or {}).items() if not k.startswith("_")}
     if not shown:
@@ -76,6 +91,7 @@ class Agent:
         self.send_working_image = bool(acfg.get("send_working_image", True))
         self.max_repeats = int(acfg.get("max_repeats", 2))
         self.min_tool_calls = int(acfg.get("min_tool_calls", 0) or 0)
+        self.auto_original_frame = bool(acfg.get("auto_original_frame", True))
         self._warned: set[str] = set()
         self.writer = TraceWriter(run_id or new_run_id(), acfg.get("runs_dir", "runs")) if save_trace else None
         if self.writer:
@@ -157,7 +173,20 @@ class Agent:
                         yield AgentEvent("step", step)
                         continue
                     seen[key] = i
+                    note = ""
+                    if (d.source != "original" and version != 0 and self.auto_original_frame
+                            and _box_frame_fix(d.params, working, original)):
+                        # Küçük VLM'lerin sık hatası: crop'tan sonra orijinal görselin koordinatlarını vermek
+                        d.source = "original"
+                        params["source"] = "original"
+                        wh, ww = working.shape[:2]
+                        note = (f"NOTE: the box exceeds the {ww}x{wh} working image but fits the original, so the "
+                                f"tool was run on the ORIGINAL image. Use working-image pixels, or set "
+                                f"\"source\": \"original\" explicitly. ")
                     obs = self.executor.execute(d.tool, d.params, original if d.source == "original" else working)
+                    if note:
+                        obs.text = note + obs.text
+                        obs.data = {**(obs.data or {}), "_auto_original": True}
                     step = Step(i, d.thought, d.tool, params, _obs_text(obs.text, obs.data),
                                 data=dict(obs.data or {}),
                                 error="tool_error" if obs.text.startswith("HATA") else None)

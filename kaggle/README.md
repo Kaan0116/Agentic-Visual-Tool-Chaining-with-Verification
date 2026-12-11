@@ -3,6 +3,29 @@
 Yerel makinede (4 GB VRAM) dev bölmesi tek konfigürasyonla ~6 saat sürüyor. Kaggle'ın ücretsiz GPU'sunda
 (T4 x2, 16 GB) iki model de tamamen GPU'ya ve birlikte belleğe sığar, model yeniden yükleme beklemesi olmaz.
 
+## Önerilen yol: Commit modunda paralel dev koşusu
+
+Etkileşimli oturum tarayıcıda işlem yapılmazsa kapanır ve `/kaggle/working` silinir. Uzun koşular için
+notebook'u **Save Version → Save & Run All (Commit)** ile çalıştırın. Notebook yalnızca iki hücre:
+
+```python
+!apt-get update -qq && apt-get install -y -qq zstd
+!git clone https://github.com/Kaan0116/Agentic-Visual-Tool-Chaining-with-Verification.git /kaggle/working/repo
+%cd /kaggle/working/repo
+!pip uninstall -y -q opencv-python opencv-contrib-python && pip install -q -r requirements.txt
+!curl -fsSL https://ollama.com/install.sh | sh
+```
+
+```python
+!bash kaggle/run_dev_parallel.sh v2 dev 6
+print(open("/kaggle/working/SONUCLAR_v2.md", encoding="utf-8").read())
+```
+
+Üç kategori paralel koşar (Ollama 3 paralel istek; planner GPU0'da, verifier'ın metin modeli GPU1'de).
+Dev bölmesi: tam sistem ~45-60 dk, verifier'sız kol ve baseline ~20-30 dk. Bittiğinde sürümün **Output**
+sekmesinde `results_v2.zip` ve `SONUCLAR_v2.md` olur. Paralel istekler sayısal sonuçları sıralı koşuya göre
+çok az değiştirebilir: karşılaştırılan tüm kollar aynı şekilde koşulmalı.
+
 ## Kurulum (bir kez)
 
 1. kaggle.com hesabında telefon doğrulaması yapın (GPU ve internet için gerekli).

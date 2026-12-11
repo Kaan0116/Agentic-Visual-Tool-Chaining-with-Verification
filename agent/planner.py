@@ -10,6 +10,7 @@ geri bildirilip BİR kez daha sorulur; yine geçersizse Decision(valid=False) d�
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional, Sequence
@@ -21,6 +22,32 @@ from common.llm import LLM, JSONParseError
 from common.types import Item, Step
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
+# Şık harfi: "B", "(b)", "B.", "B) 12", "Answer: B" (verifiers.base._LETTER ile aynı mantık)
+_LETTER = re.compile(r"^\s*(?:(?:the\s+)?(?:final\s+)?answer\s*(?:is)?\s*[:：]?\s*)?"
+                     r"[\(\[]?\s*([A-Da-d])\s*(?:$|[\)\]\.:].*)", re.S | re.I)
+# "Cevap veremem" kalıpları: küçük VLM'ler metni bulamayınca tahmin yerine bunu yazıyor
+_REFUSAL = re.compile(r"\b(cannot|can't|can not|unable to|not (?:possible|visible|clear|legible|readable|"
+                      r"provided|available|shown|determin\w*)|does(?:n't| not) (?:provide|show|contain|include)|"
+                      r"no (?:information|text|visible)|insufficient|unknown|not enough)\b", re.I)
+
+
+def normalize_answer_format(answer: str, options: Optional[dict]) -> tuple[Optional[str], str]:
+    """-> (düzeltilmiş cevap, hata). Şıklı soruda şık harfine indirger; serbest metinde 'bilinmiyor'u reddeder."""
+    a = (answer or "").strip()
+    if options:
+        m = _LETTER.match(a)
+        if m and m.group(1).upper() in options:
+            return m.group(1).upper(), ""
+        for k, v in options.items():  # harf yerine şıkkın metni yazılmışsa ("12.8")
+            if a.strip(" .").lower() == str(v).strip().lower():
+                return k, ""
+        return None, (f"multiple-choice: 'answer' must be one option letter ({', '.join(options)}), got {a[:60]!r}. "
+                      f"If unsure, pick the most likely option.")
+    if _REFUSAL.search(a) and len(a.split()) >= 4:  # kısa OCR cevapları ("UNKNOWN") cümle değil
+        return None, ("do not refuse: give your single best reading of the requested text/number, even if "
+                      "uncertain. If it is hard to read, use tools first (crop the region, resize 2-3x, enhance, "
+                      "rotate/flip), then answer.")
+    return a, ""
 ValidateFn = Callable[[str, dict], tuple[list, dict]]  # (tool, params) -> (errors, coerced params)
 
 
@@ -133,7 +160,7 @@ class Planner:
             try:
                 obj, _ = self.llm.chat_json(prompt, images=images, system=self.prompts["system"],
                                             max_tokens=self.max_tokens, tag=f"planner:{item.id}:s{step_no}")
-                d = self._validate(obj, tool_names, validate, final_step)
+                d = self._validate(obj, tool_names, validate, final_step, (item.meta or {}).get("options"))
             except JSONParseError as e:
                 d = Decision(valid=False, error=f"geçerli JSON değil: {e}", raw=None)
             d.n_attempts = attempt
@@ -144,7 +171,8 @@ class Planner:
         return d
 
     @staticmethod
-    def _validate(obj: dict, tool_names: set, validate: ValidateFn, final_step: bool) -> Decision:
+    def _validate(obj: dict, tool_names: set, validate: ValidateFn, final_step: bool,
+                  options: Optional[dict] = None) -> Decision:
         d = Decision(raw=obj, thought=str(obj.get("thought", "") or ""))
         action = str(obj.get("action", "")).strip()
         tool_field = str(obj.get("tool", "") or "").strip()
@@ -162,7 +190,10 @@ class Planner:
             ans = obj.get("answer")
             if ans is None or str(ans).strip() == "":
                 return _invalid(d, "action 'answer' ama 'answer' alanı boş")
-            d.answer = str(ans).strip()
+            fixed, err = normalize_answer_format(str(ans), options)
+            if err:
+                return _invalid(d, err)
+            d.answer = fixed
             return d
         if action == "call_tool":
             if final_step:

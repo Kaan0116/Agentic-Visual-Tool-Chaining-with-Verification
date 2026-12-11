@@ -59,3 +59,16 @@ def test_history_and_feedback_in_prompt(tmp_path):
                       feedback=["Your answer 'A' was REJECTED"])
     prompt = resp.prompts[0][1]
     assert "found 7 blobs" in prompt and "REJECTED" in prompt and "suggested: 'B'" in prompt
+
+
+def test_answer_format_rules():
+    from agent.planner import normalize_answer_format
+    opts = {"A": "9.1", "B": "14.9", "C": "12.8", "D": "10.5"}
+    assert normalize_answer_format("C", opts) == ("C", "")
+    assert normalize_answer_format("(c) 12.8", opts) == ("C", "")
+    assert normalize_answer_format("12.8", opts) == ("C", "")          # şık metni -> harf
+    assert normalize_answer_format("about 13 percent", opts)[0] is None
+    assert normalize_answer_format("Cannot determine from the image", None)[0] is None
+    assert normalize_answer_format("The image does not provide information about it.", None)[0] is None
+    assert normalize_answer_format("UNKNOWN", None) == ("UNKNOWN", "")  # kısa OCR cevabı reddedilmez
+    assert normalize_answer_format("TOM PALMER", None) == ("TOM PALMER", "")
