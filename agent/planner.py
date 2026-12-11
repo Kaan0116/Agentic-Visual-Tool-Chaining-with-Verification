@@ -55,8 +55,11 @@ def _truncate(s: str, n: int) -> str:
 
 class Planner:
     def __init__(self, llm: LLM, prompts_dir: Path = PROMPTS_DIR, max_obs_chars: int = 800,
-                 max_tokens: Optional[int] = None):
+                 max_tokens: Optional[int] = None, show_step_budget: bool = False):
         self.llm = llm
+        # show_step_budget=False: ara adımlarda "Step i of N" yerine "Step i" yazılır. Böylece farklı N'li
+        # koşuların (ablation) son adıma kadarki prompt'ları birebir aynı olur ve disk önbelleğini paylaşır.
+        self.show_step_budget = show_step_budget
         self.prompts = load_prompts(prompts_dir)
         self.max_obs_chars = max_obs_chars
         self.max_tokens = max_tokens
@@ -111,6 +114,8 @@ class Planner:
             history=self.format_history(steps),
             feedback="\n".join(f"- {f}" for f in feedback) if feedback else "(none)",
             final_note=self.prompts.get("final_step", "") if final_step else "",
+            step_label=(f"Step {step_no} of {max_steps}." if (self.show_step_budget or final_step)
+                        else f"Step {step_no}."),
             step_no=step_no, max_steps=max_steps)
 
     # ------------------------------------------------------------ decide
@@ -142,6 +147,12 @@ class Planner:
     def _validate(obj: dict, tool_names: set, validate: ValidateFn, final_step: bool) -> Decision:
         d = Decision(raw=obj, thought=str(obj.get("thought", "") or ""))
         action = str(obj.get("action", "")).strip()
+        tool_field = str(obj.get("tool", "") or "").strip()
+        if action in tool_names and tool_field in ("", action):
+            # Küçük modeller (yerel Qwen) sık sık {"action": "<araç adı>"} yazıyor. Niyet açık: araç çağrısı say.
+            # Yeniden sormak adımı iki LLM çağrısına çıkarıyor, iki kez olunca adım boşa gidiyordu.
+            obj = {**obj, "action": "call_tool", "tool": action}
+            action = "call_tool"
         d.action = action
         src = str(obj.get("source") or "working").strip().lower()
         if src not in ("working", "original"):

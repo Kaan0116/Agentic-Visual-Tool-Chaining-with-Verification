@@ -147,14 +147,17 @@ def verifier_config(name: Optional[str] = None) -> dict:
     return (v.get(name) or {}) if name else v
 
 
-def verifier_llm():
+def verifier_llm(text_only: bool = False):
     """Verifier'ların ayrı LLM çağrıları için sarmalayıcı (aynı loglama ve maliyet takibi).
-    Model: config verifiers.llm_model, yoksa llm.model (planner ile aynı)."""
+    Model: config verifiers.llm_model, yoksa llm.model (planner ile aynı).
+    text_only=True (görsel göndermeyen çağrılar: chart hesabı, counting hedef tanımı): varsa
+    verifiers.text_model (ör. yerel Qwen3-8B), yoksa yukarıdaki."""
     from common.config import load_config
     from common.llm import LLM
 
     cfg = load_config()
-    model = (cfg.get("verifiers") or {}).get("llm_model")
+    v = cfg.get("verifiers") or {}
+    model = (v.get("text_model") if text_only else None) or v.get("llm_model")
     if model:
         cfg["llm"]["model"] = model
     return LLM(cfg)

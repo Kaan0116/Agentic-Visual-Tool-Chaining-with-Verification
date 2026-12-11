@@ -146,7 +146,7 @@ class ChartVerifier(Verifier):
 
     def _get_llm(self):
         if self._llm is None:
-            self._llm = verifier_llm()
+            self._llm = verifier_llm(text_only=True)
         return self._llm
 
     def verify(self, item: Item, image: np.ndarray, candidate: str, trace: list) -> VerifyResult:

@@ -60,7 +60,13 @@ def step_markdown(step) -> str:
         md += f"**Gözlem:** {step.observation_text}\n\n"
     if step.verifier is not None:
         v = step.verifier
-        md += f"**Verifier:** {'✅ ONAY' if v.ok else '❌ RED'} — {v.reason}"
+        if v.ok:
+            label = "✅ ONAY"
+        elif (v.evidence or {}).get("unverifiable"):
+            label = "⚪ DOĞRULANAMADI (ret değil, cevap kabul edildi)"
+        else:
+            label = "❌ RED"
+        md += f"**Verifier:** {label} — {v.reason}"
         if v.suggested_answer:
             md += f" (öneri: `{v.suggested_answer}`)"
         md += "\n\n"

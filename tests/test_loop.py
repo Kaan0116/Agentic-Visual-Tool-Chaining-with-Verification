@@ -137,3 +137,33 @@ def test_unverifiable_accepts_answer_without_rejecting(tmp_path):
     assert v.calls == 1 and len(r.steps) == 2
     assert r.steps[-1].verifier.evidence["unverifiable"] is True
     assert not any("REJECTED" in p[1] for p in resp.prompts)  # planner'a ret geri bildirimi gitmedi
+
+
+def test_min_tool_calls_rejects_toolless_answer(tmp_path):
+    agent, resp = _agent(tmp_path, [{"action": "answer", "answer": "7"}, CALL_COUNT,
+                                    {"action": "answer", "answer": "7"}], MockCountVerifier(), min_tool_calls=1)
+    r = agent.run(make_item(tmp_path))
+    assert r.steps[0].error == "premature_answer" and r.steps[0].verifier is None
+    assert "without using any tool" in resp.prompts[1][1]
+    assert r.stopped_by == "verified" and r.final_answer == "7"
+    assert r.meta["min_tool_calls"] == 1
+
+
+def test_min_tool_calls_not_enforced_on_last_step(tmp_path):
+    agent, _ = _agent(tmp_path, [{"action": "answer", "answer": "5"}, {"action": "answer", "answer": "6"}],
+                      None, min_tool_calls=1)
+    r = agent.run(make_item(tmp_path), max_steps=2)
+    assert r.steps[0].error == "premature_answer" and r.final_answer == "6"
+
+
+def test_step_budget_hidden_until_last_step(tmp_path):
+    # Ara adımlarda N görünmez -> farklı max_steps'li koşuların prompt'ları aynı (önbellek paylaşımı)
+    a1, r1 = _agent(tmp_path / "a", [CALL_COUNT, {"action": "answer", "answer": "7"}], None)
+    a2, r2 = _agent(tmp_path / "b", [CALL_COUNT, {"action": "answer", "answer": "7"}], None)
+    a1.run(make_item(tmp_path / "a"), max_steps=4)
+    a2.run(make_item(tmp_path / "b"), max_steps=8)
+    assert "Step 1." in r1.prompts[0][1] and " of " not in r1.prompts[0][1].split("Step 1")[1][:5]
+    assert r1.prompts[0][1] == r2.prompts[0][1]
+    a3, r3 = _agent(tmp_path / "c", [{"action": "answer", "answer": "7"}], None)
+    a3.run(make_item(tmp_path / "c"), max_steps=1)
+    assert "Step 1 of 1." in r3.prompts[0][1]

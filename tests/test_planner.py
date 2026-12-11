@@ -24,6 +24,14 @@ def test_valid_tool_call(tmp_path):
     assert '"action"' in system and "count_blobs" in prompt and "A. 3" in prompt and n_img == 1
 
 
+def test_tool_name_as_action_is_accepted(tmp_path):
+    """Küçük modeller {"action": "<araç>"} yazıyor: yeniden sormadan araç çağrısı sayılır."""
+    d, resp = _decide([{"action": "count_blobs", "params": {"threshold": 9}}], tmp_path)
+    assert d.valid and d.tool == "count_blobs" and d.params == {"threshold": 9} and len(resp.prompts) == 1
+    d, _ = _decide([{"action": "count_blobs", "tool": "crop", "params": {}}], tmp_path)
+    assert not d.valid  # çelişkili: tahmin edilmez
+
+
 def test_invalid_tool_then_fixed(tmp_path):
     d, resp = _decide([{"action": "call_tool", "tool": "zoom", "params": {}},
                        {"action": "answer", "answer": "B"}], tmp_path)

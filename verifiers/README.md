@@ -139,6 +139,43 @@ uyuyorsa belirsiz sayılır.
 - Olgu çıkarılabilen grafik: 86/100 (ilk sürümde 57). Doğrulanamayanların çoğunda (66) olgular sorunun
   gerektirdiği değeri içermiyor.
 
+## Counting verifier (`counting.py`)
+
+Ajanın sayısı, klasik CV ile **bağımsız** hesaplanan sayıyla tutuyor mu?
+
+**Hedef tanımı:** sorudan nesnenin rengi, koyu/açık oluşu ve "renk/parlaklıkla ayrılabilir mi" bilgisi
+çıkarılır. Bu iş ayrı bir LLM çağrısıyla yapılır (`verifier_counting_spec`); çağrı yalnızca soru metnini
+görür, görseli ve aday cevabı görmez. LLM kapalıysa ya da hata verirse anahtar kelime sezgisi kullanılır.
+Kalabalık, yüz, araç, hayvan sahneleri ve satranç kesişimleri "CV ile sayılamaz" sayılır.
+
+**Sayım:** ön plan maskesi (isimli HSV rengi ve/veya Otsu) üzerinde üç tahmin: bağlı bileşen sayısı,
+watershed ile ayrılmış bileşen sayısı, toplam alan / tipik nesne alanı. Ajanın kendi araç sayıları
+kullanılmaz, yalnızca `evidence["agent_tool_counts"]` içinde kaydedilir.
+
+**Karar:**
+
+| Durum | Sonuç |
+|---|---|
+| Hedef CV ile sayılamaz / maske yok / CV sayısı `min_count`'tan az | doğrulanamadı |
+| Bağımsız sayımlar arasındaki yayılım > `max_spread` (yapışık veya üst üste nesneler) | doğrulanamadı |
+| Bant (`[min x (1-rel_tol) - 1, max x (1+rel_tol) + 1]`) içinde YALNIZCA ajanın şıkkı var | **onay** |
+| Ajanın şıkkı bantta değil, bantta tek bir başka şık var | **ret**, o şık önerilir |
+| Bantta birden çok şık var ya da hiç şık yok | doğrulanamadı |
+
+Şıksız sorularda (`counting_69`) aynı kural ajanın sayısına uygulanır; ret önerisi CV medyanıdır.
+
+**Dev ölçümü** (LLM'siz sezgisel hedef, gold şık ve gold'a en yakın yanlış şık; 26 item):
+`python -m experiments.verifier_check.counting_gold_check --no-llm`
+
+| Aday | Onay | Ret | Doğrulanamadı |
+|---|---:|---:|---:|
+| Gold | 1 | **0** | 25 |
+| En yakın yanlış şık | **0** | 1 | 25 |
+
+Yanlış onay ve yanlış ret yok, ama kapsam çok düşük (26 sorunun 2'sinde karar veriyor). Dev'deki
+counting sorularının çoğu gerçek fotoğraf; sayıldığı denen 9 sorunun 7'sinde bağımsız sayımlar birbirini
+tutmuyor (pirinç/kuş yığınları). Ablation'da counting için verifier'ın katkısının küçük çıkması beklenir.
+
 ## Config (`config.yaml` → `verifiers`)
 
 ```yaml
@@ -152,12 +189,18 @@ verifiers:
     rel_tol: 0.05
     pie_abs_pp: 1.0      # pasta payı ölçüm hatası (yüzde puanı)
     axis_err_frac: 0.01  # eksenden okunan değerin hatası (eksen aralığının oranı)
+  counting:
+    llm_spec: true       # hedef tanımı için LLM (yalnızca soru metni); false = anahtar kelime sezgisi
+    rel_tol: 0.05
+    max_spread: 0.15     # bağımsız CV sayımları arasında izin verilen yayılım
+    min_count: 3
+    fg_range: [0.003, 0.6]
 ```
 
 ## Test
 
 ```bash
-pytest tests/test_verifier_ocr.py tests/test_verifier_chart.py tests/test_safe_math.py tests/test_verifier_base.py -q
+pytest tests/test_verifier_ocr.py tests/test_verifier_chart.py tests/test_verifier_counting.py tests/test_safe_math.py tests/test_verifier_base.py -q
 ```
 
 Testler API çağırmaz (LLM adımları mock).
@@ -165,12 +208,12 @@ Testler API çağırmaz (LLM adımları mock).
 ## Açık işler
 
 - **Eşikler bu 150 item'da ayarlandı:** Hafta 5 ölçümü ayarlamada kullanılmamış item'larda yapılmalı.
-- **"Doğrulanamadı" ret değildir:** `verifiers.base.is_unverifiable(vr)` ile ayırt edin. A'nın demosu
-  şu an bunu kırmızı "RED" olarak gösteriyor; B'nin eval'i "verifier hayır dedi" sayımına katmamalı.
-  Verifier içindeki beklenmeyen bir hata loop'ta `planner_stop` + `step.error="verifier_error"` olur;
-  ayrı sayılmalı.
-- **Hafta 5 ölçümü:** B'nin dev bölmesinde gerçek ajan trace'leriyle doğru onay / yanlış onay /
-  doğru ret / yanlış ret oranları. `confident` ve `rel_tol` buna göre ayarlanacak.
+- **"Doğrulanamadı" ret değildir:** `verifiers.base.is_unverifiable(vr)` ile ayırt edin. Demo bunu
+  ayrı gösteriyor, `eval/verifier_stats.py` de ayrı sayıyor. Verifier içindeki beklenmeyen bir hata
+  loop'ta `planner_stop` + `step.error="verifier_error"` olur; `verifier_stats` bunu "hata" sayar.
+- **Hafta 5 ölçümü:** dev koşusunun trace'leriyle `python -m eval.verifier_stats runs/<koşu>` (doğru
+  onay / yanlış onay / doğru ret / yanlış ret, kategori başına, hata örnekleriyle). `confident`,
+  `rel_tol`, `max_spread` buna göre yalnızca dev'de ayarlanacak.
 - **Chart kapsamı:** sonraki darboğaz algı değil, olguların soruya yetmemesi (seri/lejant eşleştirme,
   alt grafikler).
 - **OCR LLM okuyucu:** ablation'da ayrı kol; yanlış ret oranı dev kümesinde yeniden ölçülmeli.

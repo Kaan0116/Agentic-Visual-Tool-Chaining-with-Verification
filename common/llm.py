@@ -260,6 +260,63 @@ class OpenAIBackend(_Backend):
         return isinstance(exc, o.APIStatusError) and (exc.status_code >= 500 or exc.status_code in (408, 409))
 
 
+class OllamaBackend(_Backend):
+    """Yerel modeller (Ollama, ör. qwen3-vl:8b, qwen3:8b; 4-bit Q4_K_M). Ollama'nın kendi /api/chat ucu
+    kullanılır: OpenAI-uyumlu uçta bağlam uzunluğu (num_ctx; Ollama varsayılanı 4096, planner promptu sığmaz),
+    düşünme modu (think) ve seed ayarlanamıyor.
+
+    config llm.ollama: base_url, num_ctx, think (false = Qwen3 düşünme modu kapalı; null = gönderme),
+    keep_alive (model bellekte ne kadar kalsın), num_gpu (GPU'ya konacak katman; null = Ollama karar verir),
+    models: {<model adı>: {num_ctx, num_gpu, think, keep_alive}} model bazında geçersiz kılma."""
+
+    def __init__(self, cfg: dict):
+        import httpx
+
+        self._httpx = httpx
+        self.model = cfg["model"]
+        o = dict(cfg.get("ollama") or {})
+        o.update(((o.pop("models", None) or {}).get(self.model)) or {})
+        self.base_url = (o.get("base_url") or "http://127.0.0.1:11434").rstrip("/")
+        self.think = o.get("think", False)
+        self.keep_alive = o.get("keep_alive", "30m")
+        opts = {"temperature": cfg.get("temperature", 0), "seed": cfg.get("seed"),
+                "num_ctx": int(o.get("num_ctx", 16384))}
+        if o.get("num_gpu") is not None:
+            opts["num_gpu"] = int(o["num_gpu"])
+        self.options = {k: v for k, v in opts.items() if v is not None}
+        self.client = httpx.Client(timeout=float(o.get("timeout_s") or cfg.get("timeout_s", 600)))
+
+    def generate(self, system, prompt, images, max_tokens):
+        msgs = ([{"role": "system", "content": system}] if system else []) + \
+               [{"role": "user", "content": prompt, **({"images": [b64 for _, b64 in images]} if images else {})}]
+        body = {"model": self.model, "messages": msgs, "stream": False, "keep_alive": self.keep_alive,
+                "options": {**self.options, "num_predict": int(max_tokens)}}
+        if self.think is not None:
+            body["think"] = bool(self.think)
+        resp = self.client.post(f"{self.base_url}/api/chat", json=body)
+        if resp.status_code == 400 and "think" in resp.text.lower() and "think" in body:
+            # düşünme modu olmayan model "think" alanını reddedebilir: bir daha göndermeden tekrar dene
+            self.think = None
+            body.pop("think")
+            resp = self.client.post(f"{self.base_url}/api/chat", json=body)
+        if resp.status_code == 404:
+            raise LLMError(f"Ollama'da '{self.model}' yok: ollama pull {self.model}  ({resp.text[:200]})")
+        if resp.status_code >= 400 and resp.status_code < 500:
+            raise LLMError(f"Ollama isteği reddetti ({resp.status_code}): {resp.text[:300]}")
+        resp.raise_for_status()
+        d = resp.json()
+        text = (d.get("message") or {}).get("content") or ""
+        if "<think>" in text:  # think kapatılamadıysa düşünme bloğunu cevaptan ayıkla
+            text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()
+        return text, int(d.get("prompt_eval_count") or 0), int(d.get("eval_count") or 0), d.get("done_reason") or ""
+
+    def is_retryable(self, exc):
+        h = self._httpx
+        if isinstance(exc, (h.ConnectError, h.ReadTimeout, h.RemoteProtocolError)):
+            return True
+        return isinstance(exc, h.HTTPStatusError) and exc.response.status_code >= 500
+
+
 MockResponder = Callable[[Optional[str], str, int], str]  # (system, prompt, n_images) -> text
 
 
@@ -328,6 +385,8 @@ class LLM:
             self.backend: _Backend = AnthropicBackend(cfg)
         elif self.provider == "openai":
             self.backend = OpenAIBackend(cfg)
+        elif self.provider == "ollama":
+            self.backend = OllamaBackend(cfg)
         elif self.provider == "mock":
             self.backend = MockBackend(cfg, mock_responder)
         else:
@@ -411,6 +470,10 @@ class LLM:
         meta = {"provider": self.provider, "model": self.model, "max_tokens": max_tokens,
                 "temperature": self.cfg.get("temperature"), "seed": self.cfg.get("seed"),
                 "effort": (self.cfg.get("anthropic") or {}).get("effort") if self.provider == "anthropic" else None}
+        if self.provider == "ollama":
+            o = dict(self.cfg.get("ollama") or {})
+            o.update(((o.pop("models", None) or {}).get(self.model)) or {})
+            meta["ollama"] = {"think": o.get("think", False), "num_ctx": o.get("num_ctx")}
         h.update(json.dumps(meta, sort_keys=True).encode())
         h.update((system or "").encode("utf-8"))
         h.update(b"\x00" + prompt.encode("utf-8"))

@@ -142,7 +142,10 @@ def test_mirrored_text_needs_question_hint(tmp_path):
 def test_small_text_found_via_agent_crop():
     """Büyük görselde küçük yazı: tam görsel okumasında kaçabilir, ajanın kırptığı bölgede okunur."""
     big = np.full((2400, 3200, 3), 255, np.uint8)
-    cv2.putText(big, "SERIAL 48213", (2500, 2200), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2, cv2.LINE_AA)
+    # Etiket ve sayı ayrı yazılır: tek "SERIAL 48213" satırını bazı OCR sürümleri "SERIAL48213" okuyor,
+    # bütün-token kuralı (doğru olarak) bunu "48213" saymıyor ve test OCR sürümüne bağlı kalıyordu.
+    cv2.putText(big, "SERIAL", (2500, 2200), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2, cv2.LINE_AA)
+    cv2.putText(big, "48213", (2680, 2200), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2, cv2.LINE_AA)
     trace = [Step(0, "", "crop", {}, "", data={"bbox": [2400, 2100, 3000, 2300], "_produced_image": True})]
     r = OCRVerifier(use_llm_region=False).verify(item(), big, "48213", trace)
     assert any(rd["region"].startswith("crop") and rd["supports"] for rd in r.evidence["readings"])

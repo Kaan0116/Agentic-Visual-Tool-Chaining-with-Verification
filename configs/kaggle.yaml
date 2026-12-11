@@ -1,0 +1,10 @@
+# Kaggle GPU (T4 x2 / P100, 16 GB VRAM) için. Model, prompt, sıcaklık ve görsel boyutu config.yaml ile AYNI:
+# yalnızca performans ayarları değişir, böylece sonuçlar yerel koşularla aynı yöntemi ölçer.
+# Kullanım: python kaggle/run_on_kaggle.py --job ablation --config configs/kaggle.yaml
+extends: ../config.yaml
+
+llm:
+  timeout_s: 300
+  ollama:
+    keep_alive: -1             # iki model de oturum boyunca bellekte kalsın (yeniden yükleme yok)
+    num_gpu: null              # Ollama tüm katmanları GPU'ya koyar (16 GB yeterli)

@@ -9,6 +9,9 @@ Durma kuralları:
   - max_steps planner adımı dolarsa son aday             -> stopped_by="max_steps"
   - LLM çağrısı kalıcı olarak başarısız olursa           -> stopped_by="error"
 
+agent.min_tool_calls = k > 0 ise planner en az k başarılı araç çağrısı yapmadan verdiği cevap reddedilir
+(adım "premature_answer" olarak sayılır, verifier'a gitmez). Son adımda bu kural uygulanmaz.
+
 Bir "adım" = bir planner kararı (araç çağrısı ya da cevap). Son adımda araçlar
 kapatılır ve planner cevap vermeye zorlanır, böylece max_steps'te de bir aday olur.
 """
@@ -67,10 +70,12 @@ class Agent:
         self.executor = executor or ToolExecutor(timeout_s=acfg.get("tool_timeout_s", 20))
         self.verifier_lookup = verifier_lookup or _default_verifier_lookup
         self.planner = Planner(self.llm, max_obs_chars=acfg.get("max_obs_chars", 800),
-                               max_tokens=acfg.get("planner_max_tokens"))
+                               max_tokens=acfg.get("planner_max_tokens"),
+                               show_step_budget=bool(acfg.get("show_step_budget", False)))
         self.default_max_steps = int(acfg.get("max_steps", 6))
         self.send_working_image = bool(acfg.get("send_working_image", True))
         self.max_repeats = int(acfg.get("max_repeats", 2))
+        self.min_tool_calls = int(acfg.get("min_tool_calls", 0) or 0)
         self._warned: set[str] = set()
         self.writer = TraceWriter(run_id or new_run_id(), acfg.get("runs_dir", "runs")) if save_trace else None
         if self.writer:
@@ -78,16 +83,17 @@ class Agent:
 
     # ------------------------------------------------------------------
     def run(self, item: Item, max_steps: Optional[int] = None, use_verifier: bool = True,
-            image: Optional[np.ndarray] = None) -> Result:
+            image: Optional[np.ndarray] = None, min_tool_calls: Optional[int] = None) -> Result:
         result = None
-        for ev in self.iter_run(item, max_steps, use_verifier, image):
+        for ev in self.iter_run(item, max_steps, use_verifier, image, min_tool_calls):
             if ev.kind == "result":
                 result = ev.result
         return result
 
     def iter_run(self, item: Item, max_steps: Optional[int] = None, use_verifier: bool = True,
-                 image: Optional[np.ndarray] = None) -> Iterator[AgentEvent]:
+                 image: Optional[np.ndarray] = None, min_tool_calls: Optional[int] = None) -> Iterator[AgentEvent]:
         max_steps = max(1, int(max_steps or self.default_max_steps))
+        min_tools = self.min_tool_calls if min_tool_calls is None else max(0, int(min_tool_calls))
         t_start = time.perf_counter()
         original = image if image is not None else load_image(item.image_path)
         hidden = dataclasses.replace(item, answer="")  # gold cevap planner/verifier'a gitmez
@@ -167,6 +173,18 @@ class Agent:
 
                 # --- cevap
                 cand = d.answer
+                n_tools_ok = sum(1 for s in steps if s.tool not in ("answer", "invalid", "error") and not s.error)
+                if n_tools_ok < min_tools and not final_step:
+                    # Araç kullanmadan erken cevap: aday sayılmaz (verifier'a gitmez), planner'a geri bildirim
+                    step = Step(i, d.thought, "answer", {"answer": cand},
+                                f"UYARI: en az {min_tools} araç çağrısı yapılmadan cevap verildi; kabul edilmedi.",
+                                error="premature_answer")
+                    feedback.append(f"You answered {cand!r} without using any tool. Use at least {min_tools} "
+                                    f"tool(s) to check the image before answering.")
+                    candidate = candidate or cand  # max_steps'te hiç aday kalmazsa bu kullanılır
+                    steps.append(step)
+                    yield AgentEvent("step", step)
+                    continue
                 candidate = cand
                 step = Step(i, d.thought, "answer", {"answer": cand}, "")
                 if verifier is None:
@@ -214,7 +232,7 @@ class Agent:
             cost_usd=usage.cost_usd, stopped_by=stopped_by,
             meta={"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
                   "elapsed_s": round(time.perf_counter() - t_start, 3), "model": self.llm.model,
-                  "provider": self.llm.provider, "max_steps": max_steps, "use_verifier": use_verifier,
+                  "provider": self.llm.provider, "max_steps": max_steps, "use_verifier": use_verifier, "min_tool_calls": min_tools,
                   "verifier": type(verifier).__name__ if verifier else None,
                   "run_id": self.writer.run_id if self.writer else None})
         if self.writer:

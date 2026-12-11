@@ -13,4 +13,4 @@
 ## Verifier feedback
 {{feedback}}
 
-{{final_note}}Step {{step_no}} of {{max_steps}}. Decide the next action and reply with ONLY the JSON object.
+{{final_note}}{{step_label}} Decide the next action and reply with ONLY the JSON object.

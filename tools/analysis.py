@@ -243,7 +243,7 @@ class DetectShapes(Tool):
             circles = cv2.HoughCircles(blurred, cv2.HOUGH_GRADIENT, dp=1.2, minDist=md, param1=100,
                                        param2=sensitivity, minRadius=int(min_radius), maxRadius=int(max_radius))
             found = [] if circles is None else [[int(round(x)), int(round(y)), int(round(r))]
-                                                for x, y, r in circles[0]]
+                                                for x, y, r in circles.reshape(-1, circles.shape[-1])[:, :3]]
             found.sort(key=lambda c: (c[1], c[0]))
             if out is not None:
                 for i, (x, y, r) in enumerate(found, 1):
@@ -263,7 +263,8 @@ class DetectShapes(Tool):
         segs = cv2.HoughLinesP(edges, 1, np.pi / 180, threshold=max(10, ml // 2), minLineLength=ml,
                                maxLineGap=max_gap)
         found = []
-        for x1, y1, x2, y2 in ([] if segs is None else segs[:, 0]):
+        # OpenCV 4: (N, 1, 4), OpenCV 5: (N, 4) -> ikisi de (N, 4)
+        for x1, y1, x2, y2 in ([] if segs is None else segs.reshape(-1, 4)):
             ang = math.degrees(math.atan2(-(int(y2) - int(y1)), int(x2) - int(x1))) % 180
             if orientation == "horizontal" and min(ang, 180 - ang) > 5:
                 continue

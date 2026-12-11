@@ -92,6 +92,32 @@ def load_split(name: str, splits_dir: str | Path = SPLITS_DIR) -> list[str]:
     return list(data["ids"])
 
 
+def select_items(split: Optional[str] = None, categories: Optional[Iterable[str]] = None,
+                 ids: Optional[Iterable[str]] = None, limit: Optional[int] = None,
+                 tsv: str | Path = "data/VTC-Bench.tsv") -> list:
+    """Koşu betiklerinin (ajan, baseline) ortak item seçimi: bölme ∩ kategoriler ∩ kimlikler, sonra
+    kategori başına en fazla `limit` item (dosya sırasıyla). Ajan ve baseline aynı argümanlarla aynı
+    soruları görür."""
+    from common.dataset import PROJECT_CATEGORIES
+
+    wanted = set(ids) if ids else None
+    if split and split != "all":
+        sp = set(load_split(split))
+        wanted = sp if wanted is None else wanted & sp
+    if wanted is not None and not wanted:
+        return []
+    items = load_items(tsv, list(categories or PROJECT_CATEGORIES), ids=wanted)
+    if limit:
+        per: dict[str, int] = {}
+        kept = []
+        for it in items:
+            if per.get(it.category, 0) < limit:
+                per[it.category] = per.get(it.category, 0) + 1
+                kept.append(it)
+        items = kept
+    return items
+
+
 def _dump(path: Path, obj: dict) -> None:
     path.write_text(json.dumps(obj, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 

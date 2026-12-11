@@ -1,0 +1,18 @@
+# Claude ile çalıştırmak için: --config configs/claude.yaml  (ya da VTC_CONFIG=configs/claude.yaml)
+# ANTHROPIC_API_KEY .env içinde olmalı. Yalnızca config.yaml'dan farklı olanlar yazılır.
+extends: ../config.yaml
+
+llm:
+  provider: anthropic
+  model: claude-opus-5-5
+  max_tokens: 8000
+  timeout_s: 120
+  max_retries: 5
+  max_image_side: 1568
+
+verifiers:
+  text_model: null             # verifier'ların metin çağrıları da planner modeliyle
+
+eval:
+  judge:
+    model: claude-haiku-5-5
