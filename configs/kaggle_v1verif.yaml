@@ -1,0 +1,8 @@
+# v1 verifier ayarları (Kaggle'daki ilk dev koşusu, 2026-12-11): counting'de LLM hedef tanımı açık,
+# iz tutarlılığı kapalı. v1 ile v2'yi aynı planner koşullarında karşılaştırmak için.
+extends: kaggle.yaml
+
+verifiers:
+  counting:
+    llm_spec: true
+    trace_check: false

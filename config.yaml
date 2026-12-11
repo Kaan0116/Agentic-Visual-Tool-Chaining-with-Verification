@@ -74,7 +74,11 @@ verifiers:
     pie_abs_pp: 1.0            # pasta payı ölçümünün mutlak hatası (yüzde puanı); bandı genişletir
     axis_err_frac: 0.01        # eksenden okunan değerin hatası, eksen aralığının oranı olarak
   counting:                    # verifiers/counting.py (Kişi B)
-    llm_spec: true             # sorudan hedef rengi/parlaklığı/"CV ile sayılabilir mi" LLM'e sorulsun (metin, 1 çağrı)
+    llm_spec: false            # true: sorudan hedef rengi/parlaklığı/"CV ile sayılabilir mi" LLM'e sorulsun (metin,
+                               # 1 çağrı). v2'de kapalı: qwen3:8b'nin tanımı CV sayımını bozuyordu (counting_1:
+                               # LLM'siz 113-116 -> onay; LLM'li 113-674 -> doğrulanamadı). Sezgisel tanım kullanılır
+    trace_check: true          # bağımsız CV karar veremezse ajanın kendi sayım araçlarıyla tutarlılık kontrolü
+                               # (bağımsız değil; evidence.source="trace_consistency")
     rel_tol: 0.05              # CV tahmin aralığının iki yana genişletilmesi (+ en az ±1)
     max_spread: 0.15           # bağımsız CV sayımları arasında izin verilen en büyük göreli yayılım
     min_count: 3               # CV bundan az nesne bulursa doğrulanamadı

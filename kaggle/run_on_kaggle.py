@@ -50,8 +50,20 @@ def install_python_deps():
     sh(f"{sys.executable} -m pip install -q -r requirements.txt")
 
 
-def start_ollama() -> subprocess.Popen:
+def ollama_up() -> bool:
+    return subprocess.call("curl -s http://127.0.0.1:11434/api/version > /dev/null", shell=True) == 0
+
+
+def start_ollama():
+    """Sunucu zaten çalışıyorsa (aynı oturumda önceki hücre) onu kullanır ve None döner."""
+    if ollama_up():
+        print("ollama zaten çalışıyor")
+        for m in MODELS:
+            sh(f"ollama pull {m}", check=False)
+        return None
     if not shutil.which("ollama"):
+        if not shutil.which("zstd"):  # yeni Ollama kurulum paketi zstd ile sıkıştırılmış; Kaggle imajında yok
+            sh("apt-get update -qq && apt-get install -y -qq zstd")
         sh("curl -fsSL https://ollama.com/install.sh | sh")
     env = dict(os.environ)
     env.setdefault("OLLAMA_MAX_LOADED_MODELS", "2")  # planner (VL) + verifier (metin) birlikte bellekte kalsın
@@ -60,7 +72,7 @@ def start_ollama() -> subprocess.Popen:
     log = open(WORK / "ollama.log", "a")
     proc = subprocess.Popen(["ollama", "serve"], stdout=log, stderr=subprocess.STDOUT, env=env)
     for _ in range(60):
-        if subprocess.call("curl -s http://127.0.0.1:11434/api/version > /dev/null", shell=True) == 0:
+        if ollama_up():
             break
         time.sleep(1)
     else:
@@ -147,17 +159,16 @@ def main(argv=None) -> int:
     ap.add_argument("--config", default=None, help="ör. configs/kaggle.yaml")
     ap.add_argument("--hours", type=float, default=11.0, help="bu süreden sonra yeni komut başlatma")
     ap.add_argument("--prev", default=None, help="önceki results.zip yolu (yoksa /kaggle/input'ta aranır)")
-    ap.add_argument("--skip-setup", action="store_true", help="bağımlılık/Ollama kurulumu zaten yapıldı")
+    ap.add_argument("--skip-setup", action="store_true", help="pip kurulumunu atla (Ollama yine de başlatılır)")
     a = ap.parse_args(argv)
     if a.job == "ablation" and a.steps == [6]:
         a.steps = [2, 4, 6, 8]
 
     WORK.mkdir(parents=True, exist_ok=True)
     restore_previous(a.prev)
-    proc = None
     if not a.skip_setup:
         install_python_deps()
-        proc = start_ollama()
+    proc = start_ollama()  # oturumda kendi başlattığımız sunucuyu sonda kapatırız; hazır bulduğumuza dokunmayız
     try:
         for cmd in job_commands(a):
             left = hours_left(a.hours)

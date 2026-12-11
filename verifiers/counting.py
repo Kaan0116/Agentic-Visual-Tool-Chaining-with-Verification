@@ -18,6 +18,18 @@ Yöntem (AID401 planı, Kişi B madde 4):
      Şıksız sorularda (counting_69) aynı kural adayın kendi sayısıyla uygulanır; ret önerisi
      round(medyan tahmin) olur.
 
+  5. İz tutarlılığı (config verifiers.counting.trace_check, varsayılan açık): 1-4 "doğrulanamadı" derse,
+     ajanın KENDİ sayım araçlarının (count_components / find_contours / detect_shapes) hatasız çıktılarına
+     bakılır. Bir sayım, bandı [c x (1 - rel_tol) - 1, c x (1 + rel_tol) + 1] içinde TEK şık varsa o şıkkı
+     "destekler".
+       - adayın şıkkını hiçbir sayım desteklemiyor ve destekleyen sayımların hepsi aynı başka şıkkı
+         gösteriyor                                                   -> ok=False, o şık önerilir
+       - destekleyen sayımların hepsi adayın şıkkını gösteriyor        -> ok=True (bağımsız değil: evidence
+         source="trace_consistency")
+       - diğer durumlar                                                -> doğrulanamadı (adım 1-4'ün gerekçesi)
+     Bu adım bağımsız bir sayım DEĞİLDİR: ajanın kendi ölçümüyle cevabı arasındaki çelişkiyi yakalar
+     (ör. araç 116 sayıp A=117 gösterirken ajanın C=135 demesi). Kaynağı evidence["source"] ile ayrılır.
+
 Sınırlar: kalabalık, yüz, araç, hayvan gibi fotoğraflardaki nesneler renk/parlaklıkla ayrılamaz; bunlar
 "CV ile sayılamaz" sayılır. Üst üste binen yoğun nesnelerde (pirinç yığını) watershed eksik sayar; yayılım
 kuralı bunu çoğunlukla doğrulanamadı'ya çevirir. Satranç tahtası kesişimleri gibi geometrik sayımlar
@@ -153,6 +165,7 @@ class CountingVerifier(Verifier):
         self.max_spread = float(max_spread if max_spread is not None else vcfg.get("max_spread", 0.15))
         self.min_count = int(min_count if min_count is not None else vcfg.get("min_count", 3))
         self.fg_range = tuple(vcfg.get("fg_range", (0.003, 0.6)))
+        self.trace_check = bool(vcfg.get("trace_check", True))
         self._llm = llm
 
     def _get_llm(self):
@@ -197,6 +210,72 @@ class CountingVerifier(Verifier):
 
     # ---------------------------------------------------------- karar
     def verify(self, item: Item, image: np.ndarray, candidate: str, trace: list) -> VerifyResult:
+        res = self.verify_independent(item, image, candidate, trace)
+        if res.ok or not (res.evidence or {}).get("unverifiable"):
+            res.evidence = {**(res.evidence or {}), "source": "independent_cv"}
+            return res
+        if not self.trace_check:
+            return res
+        tc = self.trace_consistency(item, candidate, trace)
+        if tc is None:
+            return res
+        tc.evidence = {**(res.evidence or {}), **(tc.evidence or {}), "independent_reason": res.reason}
+        tc.evidence.pop("unverifiable", None)
+        return tc
+
+    # ---------------------------------------------------------- iz tutarlılığı
+    COUNT_TOOLS = ("count_components", "find_contours", "detect_shapes")
+
+    def trace_counts(self, trace: list) -> list[tuple[str, float]]:
+        out = []
+        for s in trace or []:
+            data = getattr(s, "data", None)
+            if (getattr(s, "tool", "") in self.COUNT_TOOLS and not getattr(s, "error", None)
+                    and isinstance(data, dict) and isinstance(data.get("count"), (int, float))
+                    and not isinstance(data.get("count"), bool)):
+                out.append((s.tool, float(data["count"])))
+        return out
+
+    def trace_consistency(self, item: Item, candidate: str, trace: list) -> Optional[VerifyResult]:
+        """Ajanın kendi sayım araçları ile cevabı çelişiyor mu? Karar yoksa None."""
+        opts = (item.meta or {}).get("options") or {}
+        if not opts:
+            return None
+        vals = {k: parse_number(v) for k, v in opts.items()}
+        cand_val = parse_number(option_text(candidate, item))
+        cand_keys = {k for k, v in vals.items() if v is not None and v == cand_val}
+        if not cand_keys:
+            return None
+        counts = self.trace_counts(trace)
+        votes = []  # (araç, sayı, desteklediği tek şık)
+        any_support_cand = False
+        for tool, c in counts:
+            lo, hi = c * (1 - self.rel_tol) - 1, c * (1 + self.rel_tol) + 1
+            inside = [k for k, v in vals.items() if v is not None and lo <= v <= hi]
+            if set(inside) & cand_keys:
+                any_support_cand = True
+            if len(inside) == 1:
+                votes.append((tool, c, inside[0]))
+        if not votes:
+            return None
+        supported = {k for _, _, k in votes}
+        ev = {"source": "trace_consistency", "agent_tool_counts": [c for _, c in counts][-8:],
+              "trace_votes": [f"{t}={c:g}->{k}" for t, c, k in votes]}
+        if len(supported) != 1:
+            return None
+        k = next(iter(supported))
+        shown = ", ".join(f"{t} counted {c:g}" for t, c, _ in votes[-3:])
+        if k in cand_keys:
+            return VerifyResult(ok=True, reason=(f"consistent with your own tool counts ({shown}), which fit only "
+                                                 f"option {k}; no independent CV check was possible"), evidence=ev)
+        if any_support_cand:
+            return None
+        return VerifyResult(ok=False, reason=(f"your answer {option_text(candidate, item)} contradicts your own tool "
+                                              f"counts ({shown}), which fit option {k} ({opts[k]}). Re-check the "
+                                              f"count or answer {k}."),
+                            evidence=ev, suggested_answer=k)
+
+    def verify_independent(self, item: Item, image: np.ndarray, candidate: str, trace: list) -> VerifyResult:
         t0 = time.perf_counter()
         opts = (item.meta or {}).get("options") or {}
         cand_txt = option_text(candidate, item)

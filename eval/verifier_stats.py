@@ -50,6 +50,8 @@ def collect(recs: list[dict], judge=None) -> list[dict]:
             out.append({"item_id": r["item_id"], "category": r["category"], "candidate": cand, "gold": item.answer,
                         "candidate_correct": is_correct(item, cand, judge, store), "decision": decision(v),
                         "suggested": sug, "suggested_correct": bool(sug) and is_correct(item, sug, judge, store),
+                        # kararın kaynağı: bağımsız kontrol mü, ajanın kendi araç çıktılarıyla tutarlılık mı
+                        "source": (v.get("evidence") or {}).get("source") or "independent",
                         "reason": str(v.get("reason", ""))[:300], "trace": r.get("trace_path", "")})
     return out
 
@@ -122,6 +124,14 @@ def main(argv=None) -> int:
         return 1
     rows = table(decs)
     md = f"# Verifier ölçümü: {', '.join(args.runs)}\n\n" + to_markdown(rows)
+    by_source = {}
+    for d in decs:
+        if d["decision"] in ("accept", "reject"):
+            by_source.setdefault(d["source"], []).append(d)
+    if len(by_source) > 1 or "trace_consistency" in by_source:
+        md += "\n\n## Karar kaynağına göre (yalnız onay/ret)\n\n"
+        for src, ds in sorted(by_source.items()):
+            md += f"### {src}\n\n" + to_markdown(table(ds)) + "\n\n"
     errors = [d for d in decs if (d["decision"] == "accept" and not d["candidate_correct"])
               or (d["decision"] == "reject" and d["candidate_correct"])]
     if errors:

@@ -54,6 +54,17 @@ def main(argv=None) -> int:
         return _run(args, load_config())
 
 
+def _done(path) -> bool:
+    """Trace var ve LLM hatasıyla bitmemiş (stopped_by != "error") -> tekrar koşma. Hatalılar yeniden denenir."""
+    import json
+    if not path.exists():
+        return False
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))["result"].get("stopped_by") != "error"
+    except Exception:  # noqa: BLE001 - bozuk dosya: yeniden koş
+        return False
+
+
 def _run(args, cfg: dict) -> int:
     items =select_items(args.split, args.categories, args.ids, args.limit, tsv=args.tsv)
     if not items:
@@ -64,7 +75,7 @@ def _run(args, cfg: dict) -> int:
     agent = Agent(config=cfg, run_id=run_id)
     n_all = len(items)
     if not args.no_resume:
-        items = [it for it in items if not (agent.writer.dir / f"{safe_name(it.id)}.json").exists()]
+        items = [it for it in items if not _done(agent.writer.dir / f"{safe_name(it.id)}.json")]
     print(f"run_id={run_id} | {n_all} item ({n_all - len(items)} zaten var, atlandı) | "
           f"model={agent.llm.provider}/{agent.llm.model} | araçlar={sorted(agent.executor.registry)}")
     if not items:

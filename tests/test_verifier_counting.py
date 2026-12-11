@@ -112,3 +112,50 @@ def test_llm_failure_falls_back_to_heuristic(tmp_path):
     llm, _ = mock_llm(["not json", "still not", "nope"], tmp_path)
     r = CountingVerifier(llm=llm, use_llm_spec=True).verify(item(options={"A": "12", "B": "20"}), dots(12), "A", [])
     assert r.evidence["spec"]["source"] == "heuristic" and r.ok
+
+
+# ---------------------------------------------------------------- iz tutarlılığı (trace_check)
+RICE = {"A": "117", "B": "92", "C": "135", "D": "104"}
+SCENE_Q = "Count the total number of rice grains in the picture."  # sezgisel tanım: CV ile sayılamaz
+
+
+def _count_step(i, n, tool="count_components", error=None):
+    return Step(i, "", tool, {}, "", data={"count": n}, error=error)
+
+
+def test_trace_check_rejects_answer_contradicting_own_tool_count():
+    # counting_1'in durumu: bağımsız CV karar veremiyor, ajanın aracı 116 sayıyor (A=117), ajan C diyor
+    blank = np.full((200, 200, 3), 255, np.uint8)
+    r = verifier().verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])
+    assert outcome(r) == "reject" and r.suggested_answer == "A"
+    assert r.evidence["source"] == "trace_consistency" and "independent_reason" in r.evidence
+
+
+def test_trace_check_accepts_consistent_answer_but_marks_source():
+    blank = np.full((200, 200, 3), 255, np.uint8)
+    r = verifier().verify(item(SCENE_Q, RICE), blank, "A", [_count_step(0, 116)])
+    assert r.ok and r.evidence["source"] == "trace_consistency"
+
+
+def test_trace_check_stays_unverifiable_when_counts_disagree_or_are_ambiguous():
+    blank = np.full((200, 200, 3), 255, np.uint8)
+    disagree = [_count_step(0, 116), _count_step(1, 92, "find_contours")]  # A ve B
+    assert outcome(verifier().verify(item(SCENE_Q, RICE), blank, "C", disagree)) == "unverifiable"
+    far = [_count_step(0, 674)]  # hiçbir şıkka yakın değil
+    assert outcome(verifier().verify(item(SCENE_Q, RICE), blank, "C", far)) == "unverifiable"
+    errored = [_count_step(0, 116, error="tool_error")]  # hatalı adım sayılmaz
+    assert outcome(verifier().verify(item(SCENE_Q, RICE), blank, "C", errored)) == "unverifiable"
+    some_support = [_count_step(0, 116), _count_step(1, 133)]  # C'yi de destekleyen sayım var -> ret yok
+    assert outcome(verifier().verify(item(SCENE_Q, RICE), blank, "C", some_support)) == "unverifiable"
+
+
+def test_trace_check_can_be_disabled_and_independent_result_wins():
+    blank = np.full((200, 200, 3), 255, np.uint8)
+    r = verifier().verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])
+    assert outcome(r) == "reject"
+    v = verifier()
+    v.trace_check = False
+    assert outcome(v.verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])) == "unverifiable"
+    # bağımsız CV karar verebiliyorsa iz kullanılmaz (test_agent_tool_counts_are_recorded_but_not_used)
+    r = verifier().verify(item(options={"A": "12", "B": "20"}), dots(12), "B", [_count_step(0, 20)])
+    assert outcome(r) == "reject" and r.suggested_answer == "A" and r.evidence["source"] == "independent_cv"

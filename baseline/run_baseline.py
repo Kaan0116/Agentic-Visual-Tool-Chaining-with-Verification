@@ -97,7 +97,8 @@ def main(argv=None) -> int:
     run_id = args.run_id or f"baseline_{args.split}"
     writer = TraceWriter(run_id, (cfg.get("agent") or {}).get("runs_dir", "runs"))
     writer.write_config({**cfg, "_run": {"mode": "baseline", "split": args.split, "n_items": len(items)}})
-    todo = [it for it in items if args.no_resume or not (writer.dir / f"{safe_name(it.id)}.json").exists()]
+    from agent.run import _done
+    todo = [it for it in items if args.no_resume or not _done(writer.dir / f"{safe_name(it.id)}.json")]
     llm = LLM(cfg)
     print(f"run_id={run_id} | {len(items)} item ({len(items) - len(todo)} zaten var) | "
           f"model={llm.provider}/{llm.model} | reasoning={baseline_settings(cfg)['reasoning']}")
