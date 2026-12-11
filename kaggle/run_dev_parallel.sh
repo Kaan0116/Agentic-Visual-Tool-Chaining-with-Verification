@@ -15,6 +15,7 @@ mkdir -p "$OUT"; cd "$REPO"
 # Ollama: 3 paralel istek, iki model aynı anda bellekte (planner GPU0, metin modeli GPU1)
 pkill -f "ollama serve" 2>/dev/null; sleep 3
 OLLAMA_NUM_PARALLEL=3 OLLAMA_MAX_LOADED_MODELS=2 OLLAMA_KEEP_ALIVE=-1 nohup ollama serve > "$OUT/ollama.log" 2>&1 &
+disown  # iş listesinden çıkar: aşağıdaki bekleme döngüleri yalnızca ajan işlemlerini beklesin
 for i in $(seq 1 60); do curl -s http://127.0.0.1:11434/api/version > /dev/null && break; sleep 1; done
 ollama pull qwen3-vl:8b-instruct > /dev/null 2>&1
 ollama pull qwen3:8b > /dev/null 2>&1
@@ -25,12 +26,21 @@ count () { grep -hE "^(✓|✗)" "$OUT"/log_"$1"_*.txt 2>/dev/null | wc -l; }
 
 par () {  # $1 = run-id, sonrası agent.run'a ek argümanlar; 3 kategori paralel
   local rid="$1"; shift
+  local pids=()
   for c in ocr counting chart; do
     python -m agent.run --config configs/kaggle.yaml --split "$SPLIT" --categories "$c" --run-id "$rid" "$@" \
       > "$OUT/log_${rid}_${c}.txt" 2>&1 &
+    pids+=("$!")
   done
-  while [ "$(jobs -rp | wc -l)" -gt 0 ]; do sleep 120; echo "[$(date +%T)] $rid: $(count "$rid") soru bitti"; done
-  wait
+  # Yalnızca bu üç işlemi bekle (ollama serve gibi başka arka plan işleri sayılmaz)
+  while :; do
+    local alive=0
+    for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && alive=$((alive + 1)); done
+    [ "$alive" -eq 0 ] && break
+    sleep 60; echo "[$(date +%T)] $rid: $(count "$rid") soru bitti ($alive işlem çalışıyor)"
+  done
+  wait "${pids[@]}" 2>/dev/null
+  echo "[$(date +%T)] $rid tamam: $(count "$rid") soru"
 }
 
 FULL="${TAG}_${SPLIT}_full_n${N}"; NOV="${TAG}_${SPLIT}_noverif_n${N}"; BASE="${TAG}_${SPLIT}_baseline"
