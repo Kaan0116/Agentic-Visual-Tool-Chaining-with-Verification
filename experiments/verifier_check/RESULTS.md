@@ -1,5 +1,15 @@
 # Verifier ön ölçümü (2026-12-04)
 
+> **v4 notu (2026-12-12): bu sayılar mevcut kurulum için geçerli değil.**
+> - Aşağıdaki bölge ve hesap çağrıları **Claude Haiku 5.5** ile yapıldı. Sistem artık yerel Qwen kullanıyor
+>   (bölge: qwen3-vl:8b-instruct, hesap: qwen3:8b). **Qwen ölçümü bekleniyor**:
+>   `python -m experiments.verifier_check.<ocr|chart|counting>_gold_check --config configs/kaggle.yaml --split dev`
+>   (ve aynısı `--second-look` ile).
+> - Eşikler ve kurallar aynı item'larda ayarlandı (100 chart, 50 OCR; bir kısmı test bölmesinde). Sayılar
+>   **iyimserdir**; v4 betikleri varsayılan olarak yalnızca dev bölmesini ölçer.
+> - Gerçek dev koşusunda (v3, Qwen) verifier'lar 63 taslağın hiçbirini reddetmedi; yanlış taslakların 39'unda
+>   "doğrulanamadı" dedi (kapsam ~%3). Bkz. docs/SONUCLAR_dev.md.
+
 Hafta 5 ölçümünün erken hali. Gerçek ajan trace'leri yerine sabit adaylar kullanıldı:
 - **gold:** doğru cevap. İdeal sonuç onay; ret = yanlış ret.
 - **yanlış adaylar** (ideal sonuç ret; onay = yanlış onay):

@@ -98,25 +98,28 @@ def outcome(r) -> str:
     return "unverifiable" if r.evidence.get("unverifiable") else "reject"
 
 
-def main():
+def main(argv=None):
+    from experiments.verifier_check import _setup
     ap = argparse.ArgumentParser()
+    _setup.add_args(ap)
     ap.add_argument("--no-llm", action="store_true", help="LLM bölge adımını kapat")
-    ap.add_argument("--llm-model", default=None, help="bölge adımı için model (varsayılan: config)")
     ap.add_argument("--tag", default=None, help="çıktı dosyası eki")
     ap.add_argument("--llm-read", action="store_true", help="ablation: OCR karar veremezse LLM iki kırpımdan okusun")
-    args = ap.parse_args()
-    llm = None
-    if not args.no_llm:
-        from common.config import load_config
-        from common.llm import LLM
-        cfg = load_config()
-        if args.llm_model:
-            cfg["llm"]["model"] = args.llm_model
-        llm = LLM(cfg)
-    v = OCRVerifier(use_llm_region=not args.no_llm, llm=llm, use_llm_read=args.llm_read)
-    tag = args.tag or ("nollm" if args.no_llm else f"llm_{(args.llm_model or 'config').replace('/', '_')}")
+    ap.add_argument("--limit", type=int, default=0)
+    args = ap.parse_args(argv)
+    with _setup.session(args) as cfg:
+        return _main(args, cfg, _setup)
+
+
+def _main(args, cfg, _setup):
+    llm = None if args.no_llm else _setup.make_llm(args, cfg)
+    v = _setup.wrap(OCRVerifier(use_llm_region=not args.no_llm, llm=llm, use_llm_read=args.llm_read), args, llm)
+    tag = _setup.tag_for(args, args.tag or ("nollm" if args.no_llm
+                                             else f"llm_{(args.llm_model or 'config').replace('/', '_')}"))
     out_path = HERE / f"ocr_gold_check_{tag}.jsonl"
-    items = load_items(categories=["ocr"])
+    items = _setup.items_for("ocr", args.split)
+    if args.limit:
+        items = items[: args.limit]
     from common.llm import track_usage
     rows, t0 = [], time.time()
     usage_ctx = track_usage()

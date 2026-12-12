@@ -4,7 +4,9 @@ Her chart item'ı için iki aday: gold şık (ideal: onay; ret = yanlış ret) v
 onay = yanlış onay). "Başka şık" gold'a sayısal olarak EN YAKIN yanlış şıktır: en zor durum.
 Hesap çağrısı adayı görmediği için iki doğrulama aynı (önbellekli) LLM çağrısını kullanır.
 
-    python -m experiments.verifier_check.chart_gold_check --llm-model claude-haiku-5-5
+    python -m experiments.verifier_check.chart_gold_check --llm-model claude-haiku-5-5 --split all
+    python -m experiments.verifier_check.chart_gold_check --config configs/kaggle.yaml --split dev [--second-look]
+Ortak seçenekler: experiments/verifier_check/_setup.py.
 """
 from __future__ import annotations
 
@@ -14,10 +16,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from common.config import load_config
-from common.dataset import load_items
 from common.images import load_image
-from common.llm import LLM, track_usage
+from common.llm import track_usage
+from experiments.verifier_check import _setup
 from verifiers.base import parse_number
 from verifiers.chart import ChartVerifier
 
@@ -39,19 +40,22 @@ def outcome(r) -> str:
     return "unverifiable" if r.evidence.get("unverifiable") else "reject"
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--llm-model", default=None)
+    _setup.add_args(ap)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--tag", default=None)
-    args = ap.parse_args()
-    cfg = load_config()
-    if args.llm_model:
-        cfg["llm"]["model"] = args.llm_model
-    v = ChartVerifier(llm=LLM(cfg))
-    tag = args.tag or f"llm_{(args.llm_model or 'config').replace('/', '_')}"
+    args = ap.parse_args(argv)
+    with _setup.session(args) as cfg:
+        return _main(args, cfg)
+
+
+def _main(args, cfg):
+    llm = _setup.make_llm(args, cfg)
+    v = _setup.wrap(ChartVerifier(llm=llm), args, llm)
+    tag = _setup.tag_for(args, args.tag or f"llm_{(args.llm_model or 'config').replace('/', '_')}")
     out_path = HERE / f"chart_gold_check_{tag}.jsonl"
-    items = load_items(categories=["chart"])
+    items = _setup.items_for("chart", args.split)
     if args.limit:
         items = items[: args.limit]
     rows, t0 = [], time.time()

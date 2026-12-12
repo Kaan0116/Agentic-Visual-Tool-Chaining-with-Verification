@@ -36,7 +36,13 @@ def _discover() -> dict[str, Verifier]:
 
 
 def get_verifier(category: str) -> Optional[Verifier]:
-    return _manual.get(category) or _discover().get(category)
+    """config verifiers.second_look açıksa kategori verifier'ı SecondLookVerifier ile sarılır (v4 ablation kolu)."""
+    v = _manual.get(category) or _discover().get(category)
+    if v is not None:
+        from verifiers.second_look import SecondLookVerifier, enabled
+        if enabled():
+            return SecondLookVerifier(v)
+    return v
 
 
 def all_verifiers() -> dict[str, Verifier]:

@@ -6,6 +6,8 @@ ayarı test kümesine dokunmasın.
 
     python -m experiments.verifier_check.counting_gold_check --no-llm            # API'siz, sezgisel hedef
     python -m experiments.verifier_check.counting_gold_check --llm-model claude-haiku-5-5
+    python -m experiments.verifier_check.counting_gold_check --config configs/kaggle.yaml [--second-look]
+Ortak seçenekler: experiments/verifier_check/_setup.py. LLM hedef tanımı config'e uyar (verifiers.counting.llm_spec).
 """
 from __future__ import annotations
 
@@ -15,11 +17,9 @@ import time
 from collections import Counter
 from pathlib import Path
 
-from common.config import load_config
-from common.dataset import load_items
 from common.images import load_image
-from common.llm import LLM, track_usage
-from common.splits import load_split
+from common.llm import track_usage
+from experiments.verifier_check import _setup
 from experiments.verifier_check.chart_gold_check import nearest_wrong, outcome
 from verifiers.counting import CountingVerifier
 
@@ -28,20 +28,22 @@ HERE = Path(__file__).parent
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--split", default="dev", choices=["dev", "test", "all"])
+    _setup.add_args(ap)
     ap.add_argument("--no-llm", action="store_true", help="hedef tanımı için LLM yerine anahtar kelime sezgisi")
-    ap.add_argument("--llm-model", default=None)
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--tag", default=None)
     args = ap.parse_args(argv)
-    cfg = load_config()
-    if args.llm_model:
-        cfg["llm"]["model"] = args.llm_model
-    v = CountingVerifier(llm=None if args.no_llm else LLM(cfg), use_llm_spec=not args.no_llm)
-    tag = args.tag or ("nollm" if args.no_llm else f"llm_{(args.llm_model or 'config').replace('/', '_')}")
-    out_path = HERE / f"counting_gold_check_{args.split}_{tag}.jsonl"
-    ids = None if args.split == "all" else load_split(args.split)
-    items = [it for it in load_items(categories=["counting"], ids=ids) if it.meta.get("options")]
+    with _setup.session(args) as cfg:
+        return _main(args, cfg)
+
+
+def _main(args, cfg):
+    llm = None if args.no_llm else _setup.make_llm(args, cfg)
+    v = _setup.wrap(CountingVerifier(llm=llm, use_llm_spec=False if args.no_llm else None), args, llm)
+    tag = _setup.tag_for(args, args.tag or ("nollm" if args.no_llm
+                                             else f"llm_{(args.llm_model or 'config').replace('/', '_')}"))
+    out_path = HERE / f"counting_gold_check_{tag}.jsonl"
+    items = [it for it in _setup.items_for("counting", args.split) if it.meta.get("options")]
     if args.limit:
         items = items[: args.limit]
     rows, t0 = [], time.time()

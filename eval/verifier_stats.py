@@ -10,6 +10,8 @@ Tanımlar (kategori başına):
   doğrulanamadı (aday doğru / yanlış) ayrı sayılır: ret DEĞİLDİR, loop cevabı kabul eder.
   Oranlar: yanlış onay oranı = yanlış onay / yanlış adaylar; yanlış ret oranı = yanlış ret / doğru adaylar;
   kapsam = (onay + ret) / tüm kararlar. Ret öneri isabeti: önerilen cevap gold mu?
+  Taslak (draft) kararları da sayılır ve ayrıca aşamaya göre raporlanır. Karar kaynağı (evidence.source):
+  independent (bağımsız kontrol), trace_consistency (ajanın kendi araçları), second_look (aynı VLM; bağımsız değil).
 Çıktı: <ilk koşu>/verifier_stats.md ve verifier_errors.csv (rapordaki hata örnekleri için).
 """
 from __future__ import annotations
@@ -43,11 +45,13 @@ def collect(recs: list[dict], judge=None) -> list[dict]:
         store = judge.store_path(Path(r["trace_path"]).parent) if judge is not None and r.get("trace_path") else None
         for s in r["steps"]:
             v = s.get("verifier")
-            if s.get("tool") != "answer" or not v:
+            # v3+: taslak (araçsız ilk bakış) da verifier'a gider; o kararlar da sayılır ("stage" sütunu)
+            if s.get("tool") not in ("answer", "draft") or not v:
                 continue
             cand = str((s.get("params") or {}).get("answer", ""))
             sug = v.get("suggested_answer")
-            out.append({"item_id": r["item_id"], "category": r["category"], "candidate": cand, "gold": item.answer,
+            out.append({"item_id": r["item_id"], "category": r["category"], "stage": s.get("tool"),
+                        "candidate": cand, "gold": item.answer,
                         "candidate_correct": is_correct(item, cand, judge, store), "decision": decision(v),
                         "suggested": sug, "suggested_correct": bool(sug) and is_correct(item, sug, judge, store),
                         # kararın kaynağı: bağımsız kontrol mü, ajanın kendi araç çıktılarıyla tutarlılık mı
@@ -128,7 +132,12 @@ def main(argv=None) -> int:
     for d in decs:
         if d["decision"] in ("accept", "reject"):
             by_source.setdefault(d["source"], []).append(d)
-    if len(by_source) > 1 or "trace_consistency" in by_source:
+    stages = {d["stage"] for d in decs}
+    if len(stages) > 1:
+        md += "\n\n## Aşamaya göre (draft = araçsız taslak, answer = planner cevabı)\n\n"
+        for st in sorted(stages):
+            md += f"### {st}\n\n" + to_markdown(table([d for d in decs if d["stage"] == st])) + "\n\n"
+    if len(by_source) > 1 or set(by_source) & {"trace_consistency", "second_look"}:
         md += "\n\n## Karar kaynağına göre (yalnız onay/ret)\n\n"
         for src, ds in sorted(by_source.items()):
             md += f"### {src}\n\n" + to_markdown(table(ds)) + "\n\n"
