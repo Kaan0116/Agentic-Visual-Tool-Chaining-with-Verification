@@ -105,6 +105,9 @@ if grep -lq '"stopped_by": "error"' runs/"${TAG}_${SPLIT}"_*/*.json 2>/dev/null;
   run_all
 fi
 
+JUDGE_EXTRA=""
+case "$EXTRA" in *"--provider mock"*) JUDGE_EXTRA="--judge-provider mock" ;; esac  # deneme koşusunda judge da sahte
+
 STRICT="runs/${TAG}_${SPLIT}_agent_verif_strict_n${N}"
 [ -d "$STRICT" ] || STRICT="$(ls -d runs/${TAG}_${SPLIT}_agent_*_n${N} 2>/dev/null | tail -1)"
 {
@@ -123,7 +126,7 @@ STRICT="runs/${TAG}_${SPLIT}_agent_verif_strict_n${N}"
   echo "## Bağlam sınırı ve çağrı özeti"
   python -m eval.cost_report; echo
   echo "# LLM judge'lı puanlama (VTC-Bench yöntemi; katı doğruluk ayrı sütunda)"
-  python -m eval.ablation table --split "$SPLIT" --tag "$TAG" --judge --no-write
+  python -m eval.ablation table --split "$SPLIT" --tag "$TAG" --judge $JUDGE_EXTRA --no-write
 } > "$OUT/SONUCLAR_${TAG}.md" 2>&1
 pack "tablolar"
 echo "[$(date +%T)] BİTTİ -> $OUT/SONUCLAR_${TAG}.md"

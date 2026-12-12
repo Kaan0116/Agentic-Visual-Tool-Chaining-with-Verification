@@ -5,6 +5,12 @@
 # Varsayılan: yerel Qwen modelleri, Ollama üzerinden, 4-bit (Q4_K_M). Kurulum: README "Yerel modeller".
 #   görsel + metin (planner, baseline, OCR bölge bulma): qwen3-vl:8b-instruct
 #   yalnız metin (chart hesabı, counting hedef tanımı, judge): qwen3:8b
+#
+# v3 -> v4 (gerekçeler: docs/SONUCLAR_dev.md). v3 dev: ajan = baseline %35.2; strict kapı net +3 soru ama verifier
+# kapsamı ~%3 olduğu için ajan baseline'a eşitleniyordu. v4: koordinatlar 0-1000 göreli (agent.coord_frame), JSON
+# modu (llm.ollama.json_mode), kategoriye göre araç seti (agent.tools_by_category), ölçülebilir kapı politikaları
+# (agent.change_policy, verify_draft_stop), second look kolu (verifiers.second_look), gürültü kontrolü
+# (llm.ollama.deterministic). configs/claude.yaml v3 davranışını korur.
 
 llm:
   provider: ollama             # ollama | anthropic | openai (OpenAI-uyumlu: vLLM, OpenRouter, ...) | mock

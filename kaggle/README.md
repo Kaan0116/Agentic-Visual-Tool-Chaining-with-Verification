@@ -17,14 +17,26 @@ notebook'u **Save Version → Save & Run All (Commit)** ile çalıştırın. Not
 ```
 
 ```python
-!bash kaggle/run_dev_parallel.sh v2 dev 6
-print(open("/kaggle/working/SONUCLAR_v2.md", encoding="utf-8").read())
+!bash kaggle/run_dev_parallel.sh v4 dev 6
+print(open("/kaggle/working/SONUCLAR_v4.md", encoding="utf-8").read())
 ```
 
-Üç kategori paralel koşar (Ollama 3 paralel istek; planner GPU0'da, verifier'ın metin modeli GPU1'de).
-Dev bölmesi: tam sistem ~45-60 dk, verifier'sız kol ve baseline ~20-30 dk. Bittiğinde sürümün **Output**
-sekmesinde `results_v2.zip` ve `SONUCLAR_v2.md` olur. Paralel istekler sayısal sonuçları sıralı koşuya göre
-çok az değiştirebilir: karşılaştırılan tüm kollar aynı şekilde koşulmalı.
+v4 ablation kollarının hepsi (`baseline agent_free agent_verif_free agent_verif_strict agent_verif_veto
+agent_verif2_strict`) AYNI oturumda koşar; her kolda üç kategori paralel (planner GPU0'da, verifier'ın metin
+modeli GPU1'de). Ortam değişkenleri:
+
+| Değişken | Ne yapar |
+|---|---|
+| `ARMS="baseline agent_free agent_verif_strict"` | yalnızca bu kollar (test bölmesinde bütçe için) |
+| `REPEAT=2` | baseline'ı 2 kez koşar (2. tekrar önbelleksiz); `SONUCLAR`'a gürültü tablosu (`eval.noise`) eklenir |
+| `DETERMINISTIC=1` | `OLLAMA_NUM_PARALLEL=1`: yavaş ama tekrarlanabilir (varsayılan: config `llm.ollama.deterministic`) |
+| `CONFIG=configs/kaggle.yaml` | kullanılan config |
+| `EXTRA="--provider mock --limit 1"`, `POLL=2` | yalnızca boru hattı denemesi (sahte LLM) |
+
+Süreler (dev, 3 paralel istek, kaba): tüm kollar ~4–5 sa; ayrıntı ana README "Kaggle'da çalıştırma".
+Bittiğinde sürümün **Output** sekmesinde `results_v4.zip` ve `SONUCLAR_v4.md` olur. Paralel istekler sayısal
+sonuçları değiştirebilir (v3'te iki baseline koşusu 71 sorunun 14'ünde farklı cevap verdi): karşılaştırılan tüm
+kollar aynı oturumda koşulmalı.
 
 ## Kurulum (bir kez)
 
@@ -47,8 +59,8 @@ Deneme çalışınca asıl işler:
 
 | İş | Komut | Ne koşar |
 |---|---|---|
-| Ablation (dev) | `--job ablation --split dev --tag v1 --steps 2 4 6 8` | baseline + her N için tam sistem ve verifier'sız |
-| Tek N (dev/test) | `--job agent --split test --tag final --steps 6` | tam sistem + verifier'sız, N=6 |
+| Ablation (dev) | `--job ablation --split dev --tag v4 --steps 6` | baseline + her N için v4 kollarının hepsi (`--arms` ile seçilir) |
+| Tek N (dev/test) | `--job agent --split test --tag final --steps 6` | `agent_verif_strict` + `agent_free`, N=6 |
 | Yalnız baseline | `--job baseline --split test --tag final` | tek seferlik VLM |
 
 Hepsine `--config configs/kaggle.yaml` ekleyin. `--min-tool-calls 1` ajan koşularına aktarılır.

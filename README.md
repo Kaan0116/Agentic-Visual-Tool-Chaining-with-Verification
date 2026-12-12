@@ -15,6 +15,11 @@ Görsel + Soru ─► Planner (VLM) ─► Tool Executor ─► Gözlem ─┐
               max_steps dolarsa son aday ───────────────────► final  (stopped_by="max_steps")
 ```
 
+**v4 (şu anki sürüm):** önce araçsız bir taslak alınır (baseline ile aynı çağrı), planner onu araçlarla kontrol
+eder; taslaktan farklı bir cevap değişiklik kapısından (`agent.change_policy`) geçer. Araç koordinatları
+0–1000 göreli çerçevededir (Qwen3-VL'nin doğal çerçevesi), planner'a kategoriye göre araç seti gösterilir.
+Dev sonuçları ve v4 gerekçeleri: [`docs/SONUCLAR_dev.md`](docs/SONUCLAR_dev.md).
+
 ## Kurulum
 
 ```bash
@@ -64,15 +69,23 @@ Notlar:
 | `llm.provider` | `ollama` (varsayılan, yerel Qwen) \| `anthropic` \| `openai` (OpenAI-uyumlu: vLLM, OpenRouter...) \| `mock` |
 | `llm.model` | Planner **ve** baseline aynı modeli kullanır (adil karşılaştırma). Varsayılan `qwen3-vl:8b-instruct` |
 | `llm.ollama` | `num_ctx`, `think`, `keep_alive`, `num_gpu`; `models:` altında model bazında ayar |
+| `llm.ollama.json_mode` | `true` (v4): JSON beklenen çağrılarda (planner, verifier'lar, baseline/taslak) Ollama'ya `format: "json"`. Önbellek anahtarına yalnızca açıkken girer |
+| `llm.ollama.ctx_warn_frac` | İstem `num_ctx`'in bu oranını (0.95) aşarsa uyarı + `logs/calls.jsonl`'da `ctx_near_limit`; `eval.cost_report` sayar (Ollama sığmayan istemi baştan sessizce kırpar) |
+| `llm.ollama.deterministic` | `true`: Kaggle betiği `OLLAMA_NUM_PARALLEL=1` ile koşar (yavaş, tekrarlanabilir). `false` (varsayılan): 3 paralel istek |
 | `verifiers.text_model` | Verifier'ların yalnız metin çağrıları (varsayılan `qwen3:8b`) |
+| `verifiers.coord_frame` | OCR verifier'ının LLM'den bölge isteme çerçevesi; `null` = `agent.coord_frame` |
+| `verifiers.second_look` | `false` (varsayılan). `true`: bağımsız kontrol "doğrulanamadı" derse aynı VLM'e aday cevabı göstermeden 2 okuma (`verifiers/second_look.py`). **Bağımsız değil**; ayrı ablation kolu |
 | `llm.anthropic.effort` | `low`…`max`: düşünme derinliği / maliyet |
 | `llm.cache_dir` | Aynı istek → diskteki cevap. Tekrar koşular aynı sonucu verir, para harcamaz |
 | `llm.log_path` | Her çağrı `logs/calls.jsonl`'a yazılır |
 | `pricing` | USD / 1M token; maliyet hesabı buradan |
 | `agent.max_steps` | Planner adım sınırı N (varsayılan 6) |
+| `agent.coord_frame` | `norm1000` (v4 varsayılanı): araç koordinatları aracın çalıştığı görsele göre 0–1000 göreli; executor piksele çevirir, gözlemler aynı çerçevede yazılır (`tools/_frame.py`). `pixel`: v3 (Claude için, `configs/claude.yaml`) |
+| `agent.tools_by_category` | Kategoriye göre planner'a gösterilen araçlar (OCR 7, chart 7, counting 9); `null` = 15 aracın hepsi |
+| `agent.verify_draft_stop` | `true` (varsayılan): verifier taslağı onaylarsa araçsız durulur. `false`: yine en az `min_tool_calls` araçla kontrol edilir |
 | `agent.tool_timeout_s` | Araç başına süre sınırı |
 | `agent.draft_first` | `true` (v3): önce araçsız bakış (baseline ile aynı çağrı) = taslak; planner taslağı araçlarla kontrol eder |
-| `agent.change_policy` | `verifier`: taslaktan farklı cevap yalnızca verifier onaylarsa ya da taslağı reddettiyse geçer, yoksa taslak korunur (`stopped_by=kept_draft`). `free`: planner'ın son cevabı |
+| `agent.change_policy` | `strict` (varsayılan; eski adı `verifier`): taslaktan farklı cevap yalnızca verifier onu onaylarsa ya da taslağı reddettiyse geçer, yoksa taslak korunur (`stopped_by=kept_draft`). `veto`: farklı cevap geçer, yalnızca verifier onu açıkça reddederse taslak korunur. `free`: kapı yok. CLI: `--change-policy` |
 | `agent.min_tool_calls` | >0: planner bu kadar başarılı araç çağrısı yapmadan cevap veremez (son adım hariç). CLI: `--min-tool-calls` |
 | `agent.show_step_budget` | `false` (varsayılan): ara adımlarda "Step i", son adımda "Step N of N". Farklı N'li koşular önbelleği paylaşır |
 
@@ -109,36 +122,63 @@ python -m demo.app --mock     # API anahtarsız arayüz denemesi
 Dev bölmesi (71 soru) prompt ve N ayarı içindir. Test bölmesine (164 soru) yalnızca final değerlendirmede dokunun.
 Her koşu aynı `--run-id` ile tekrar başlatılırsa biten item'ları atlar. API'siz denemek için komutlara `--provider mock` ekleyin.
 
+**Ablation kolları (v4).** Kollar aynı oturumda, aynı N ile koşulur ve ortak item'lar üzerinden eşleştirilerek
+karşılaştırılır. v3'teki "tam sistem − verifier'sız" farkı verifier'ın değil kapının etkisini ölçüyordu (kapı
+yalnızca verifier açıkken çalışır); kollar bu yüzden ayrıldı:
+
+| Kol | Bayraklar (`agent.run`) | Komşu kolla karşılaştırma neyi ölçer |
+|---|---|---|
+| `baseline` | — (tek seferlik VLM) | |
+| `agent_free` | `--no-verifier --change-policy free` | araçlar + taslak (baseline'a karşı) |
+| `agent_verif_free` | `--change-policy free` | verifier geri bildirimi (`agent_free`'ye karşı) |
+| `agent_verif_strict` | `--change-policy strict` | strict kapı (`agent_verif_free`'ye karşı); v3 varsayılanı |
+| `agent_verif_veto` | `--change-policy veto` | veto kapı (`agent_verif_free`'ye karşı) |
+| `agent_verif2_strict` | `--change-policy strict --second-look` | second look (`agent_verif_strict`'e karşı) |
+
 ```bash
-# 0) Bütçe: koşmadan önce tahmin (API çağrısı yok)
-python -m eval.cost_report --dry-run --mode baseline --split dev
+# 0) Bütçe / süre tahmini (çağrı yok)
 python -m eval.cost_report --dry-run --mode agent --split dev --max-steps 6
 
-# 1) Baseline (tek seferlik VLM, aynı model + aynı sarmalayıcı)
-python -m baseline.run_baseline --split dev                      # -> runs/baseline_dev/
+# 1) Tüm kollar (önce tahmin basar, --yes ile koşar); kol seçimi: --arms
+python -m eval.ablation run --split dev --tag v4 --steps 6 --yes
+python -m eval.ablation run --split dev --tag v4 --steps 6 --arms baseline agent_free agent_verif_strict --yes
 
-# 2) Ajan
-python -m agent.run --split dev --run-id agent_dev               # tam sistem
-python -m agent.run --split dev --run-id agent_dev_noverif --no-verifier
+# 2) Tablo: doğruluk + CI, McNemar (baseline'a karşı), final cevabın kaynağı, komşu kol farkları,
+#    kapının geri aldığı cevapların karşı-olgusal sayımı (taslak doğru / planner doğru / ikisi de yanlış)
+python -m eval.ablation table --split dev --tag v4               # -> runs/ablation_v4_dev.md/.csv
+python -m eval.ablation table --split dev --tag v4 --judge       # + LLM judge (VTC-Bench yöntemi)
 
-# 3) Metrikler: kategori doğruluğu + bootstrap %95 CI, ort. adım/çağrı, $/soru; McNemar
-python -m eval.run_eval runs/agent_dev --compare runs/baseline_dev
+# 3) Tek koşu: kategori tablosu, final_from dağılımı (her kaynağın doğruluğu), araçsız cevap oranı
+python -m eval.run_eval runs/v4_dev_agent_verif_strict_n6 --compare runs/v4_dev_baseline
 
-# 4) Ablation: baseline, verifier'sız, tam sistem, N = 2 4 6 8 (önce tahmin basar, --yes ile koşar)
-python -m eval.ablation run --split dev --tag v1 --steps 2 4 6 8 --yes
-python -m eval.ablation table --split dev --tag v1               # -> runs/ablation_v1_dev.md/.csv
+# 4) Hata analizi, verifier ölçümü (taslak kararları ve second look ayrı raporlanır), araç zinciri
+python -m eval.error_analysis runs/v4_dev_agent_verif_strict_n6 --baseline runs/v4_dev_baseline
+python -m eval.verifier_stats runs/v4_dev_agent_verif_strict_n6
+python -m eval.toolchain_analysis runs/v4_dev_agent_verif_strict_n6 --csv   # izin dışı aileler eksik sayılmaz
 
-# 5) Hata analizi ve verifier ölçümü
-python -m eval.error_analysis runs/v1_dev_full_n6 --baseline runs/v1_dev_baseline   # -> error_analysis.csv (elle etiketle)
-python -m eval.error_analysis runs/v1_dev_full_n6 --summarize
-python -m eval.verifier_stats runs/v1_dev_full_n6                # doğru/yanlış onay/ret, hata örnekleri
-python -m eval.toolchain_analysis runs/v1_dev_full_n6 --csv       # araç seçimi vs VTC-Bench referans zinciri
+# 5) Ölçüm gürültüsü: baseline'ı önbelleksiz tekrar koş, soru bazında cevap değişimini ölç
+python -m baseline.run_baseline --split dev --run-id v4_dev_baseline_r2 --no-cache
+python -m eval.noise runs/v4_dev_baseline runs/v4_dev_baseline_r2
 
-# 6) Harcanan: logs/calls.jsonl özeti (model ve çağrı türüne göre)
+# 6) Harcanan çağrılar ve bağlam sınırına yaklaşan istemler (ctx_near_limit)
 python -m eval.cost_report
 ```
 
-Final: N ve promptlar dev'de seçildikten sonra aynı komutları `--split test` ile **bir kez** çalıştırın.
+Final: N, kollar ve promptlar dev'de seçildikten sonra `--split test` ile **bir kez** çalıştırın. Bütçe için
+test bölmesinde önerilen alt küme: `baseline agent_free agent_verif_strict` (+ dev'de anlamlı çıkarsa
+`agent_verif_veto`). Ayrıntı ve süreler: "Kaggle'da çalıştırma".
+
+**Verifier ölçümü bu kurulumla** (gold / yanlış aday; varsayılan yalnızca dev bölmesi, eşikler test'e dokunmasın):
+
+```bash
+python -m experiments.verifier_check.ocr_gold_check --config configs/kaggle.yaml --split dev
+python -m experiments.verifier_check.chart_gold_check --config configs/kaggle.yaml --split dev
+python -m experiments.verifier_check.counting_gold_check --config configs/kaggle.yaml --split dev
+# aynıları --second-look ile (aynı VLM'le iki okuma; bağımsız değil)
+```
+
+**Koordinat deneyi Qwen ile** (B kolu = `norm1000`): `python -m experiments.coord_frames.run --config configs/kaggle.yaml
+--provider ollama --model qwen3-vl:8b-instruct --max-side 1024 --arms A B C --workers 1 --run-id qwen_v1`
 
 Notlar:
 - Doğruluk `eval/normalize.py: answers_match` ile hesaplanır: şıklı sorularda harf, diğerlerinde normalize metin/sayı. Eval betiklerine `--judge` verilirse kuralın yanlış dediği cevaplar LLM judge'a da sorulur (`eval/judge.py`, VTC-Bench'in yöntemi): şıklı sorularda cevaptan şık çıkarılır ("There are 4 faces" -> C), serbest metinde (OCR) "aynı cevap mı?" sorulur. Judge yalnızca yanlıştan doğruya çevirebilir; tablolarda katı (yalnız kural) doğruluk ayrı sütunda kalır, çevrilenler `judge_flips.csv`'ye yazılır. Model: `config.yaml -> eval.judge.model`.
@@ -158,18 +198,49 @@ Notlar:
   diye ayrı raporlanır (`eval.run_eval` çıktısı).
 - **araç zinciri** (`eval.toolchain_analysis`): ajanın araçları ile `VTC-Bench_GTToolChain.tsv`'deki referans
   zincir ortak "araç ailesi" sözlüğüne çevrilip karşılaştırılır (recall / precision / Jaccard, en sık eksik
-  aileler, Jaccard'a göre doğruluk).
+  aileler, Jaccard'a göre doğruluk). Kategoriye göre araç setiyle ulaşılamayan aileler "izin dışı" diye ayrı sayılır.
+- **final cevabın kaynağı** (`meta.final_from`): `draft` (araçsız taslak korundu), `planner` (planner'ın cevabı),
+  `kept_draft` (kapı planner'ın cevabını geri aldı), `draft_fallback` (geçerli cevap yok). Brief "sistem bir
+  sonraki adımı gördüğüne göre seçmeli" diyor: `planner` payı ve doğruluğu, araçların cevabı fiilen etkileyip
+  etkilemediğini gösterir.
+- **ölçüm gürültüsü** (`eval.noise`): v3'te aynı ayarla iki baseline koşusu 71 sorunun 14'ünde farklı cevap
+  verdi. Kollar arasındaki bundan küçük farklar gürültü olabilir; karşılaştırmalar yalnızca aynı oturumdaki
+  kollar arasında anlamlıdır.
 
 ## Kaggle'da çalıştırma
 
-Yerelde uzun süren koşular (ablation, test) için: `kaggle/README.md`. Kısaca, GPU T4 x2 + Internet açık bir
-notebook'ta:
+Yerelde uzun süren koşular (ablation, test) için: `kaggle/README.md`. Önerilen yol, notebook'u
+**Save & Run All (Commit)** ile çalıştırmak (GPU T4 x2 + Internet açık):
 
 ```python
+!apt-get update -qq && apt-get install -y -qq zstd
 !git clone https://github.com/Kaan0116/Agentic-Visual-Tool-Chaining-with-Verification.git /kaggle/working/repo
 %cd /kaggle/working/repo
-!python kaggle/run_on_kaggle.py --job ablation --split dev --tag v1 --steps 2 4 6 8 --config configs/kaggle.yaml
+!pip uninstall -y -q opencv-python opencv-contrib-python && pip install -q -r requirements.txt
+!curl -fsSL https://ollama.com/install.sh | sh
+!bash kaggle/run_dev_parallel.sh v4 dev 6                                   # tüm kollar, dev
+# !REPEAT=2 bash kaggle/run_dev_parallel.sh v4 dev 6                        # + baseline tekrarı (gürültü)
+# !ARMS="baseline agent_free agent_verif_strict" bash kaggle/run_dev_parallel.sh final test 6   # test
 ```
+
+Çıktılar: `/kaggle/working/SONUCLAR_<TAG>.md` (ablation, final_from, kapı karşı-olgusalı, verifier, araç zinciri,
+gürültü, bağlam özeti, judge'lı tablo) ve `results_<TAG>.zip` (runs + logs).
+
+**Tahmini süreler** (T4 x2, 3 paralel istek; v3 dev koşularından ölçeklenmiş kaba değerler, kesin değil):
+
+| | dev (71 soru) | test (164 soru) |
+|---|---|---|
+| `baseline` | ~10 dk | ~25 dk |
+| `agent_free` | ~20–30 dk | ~50–70 dk |
+| `agent_verif_free` / `_strict` / `_veto` (her biri) | ~45–60 dk | ~1.7–2.3 sa |
+| `agent_verif2_strict` (second look: +3 çağrı/doğrulanamadı) | ~60–80 dk | ~2.3–3 sa |
+| **Tüm kollar** | **~4–5 sa** | ~10–12 sa (Kaggle oturum sınırı 12 sa: alt küme önerilir) |
+| Önerilen test alt kümesi (`baseline agent_free agent_verif_strict`) | | **~3–4 sa** |
+
+`DETERMINISTIC=1` (ya da `llm.ollama.deterministic: true`) istekleri sıraya koyar: kabaca 2–3 kat daha yavaş,
+ama aynı ayarla tekrarlanan koşular aynı cevabı verir. Paralel mod hızlıdır ama v3'te iki baseline koşusu 71
+sorunun 14'ünde farklı cevap verdi; bu modda yalnızca aynı oturumdaki kolları karşılaştırın ve `REPEAT=2` ile
+gürültüyü ölçün.
 
 ## Veri ve lisans
 
@@ -202,11 +273,11 @@ common/    types.py (ortak sözleşme), llm.py (tek LLM sarmalayıcı), dataset.
            splits.py (dev/test + select_items), images.py, config.py, discovery.py
 data/      VTC-Bench TSV'leri, görseller, splits/*.json (bkz. data/README.md)
 agent/     planner.py, executor.py, loop.py, trace.py, run.py (CLI), prompts/*.md
-tools/     15 OpenCV/OCR aracı (otomatik keşfedilir; bkz. tools/README.md)
-verifiers/ ocr.py, chart.py, counting.py + base.py, registry.py (bkz. verifiers/README.md)
+tools/     15 OpenCV/OCR aracı (otomatik keşfedilir; bkz. tools/README.md); _frame.py (koordinat çerçevesi)
+verifiers/ ocr.py, chart.py, counting.py, second_look.py + base.py, locate.py, registry.py (bkz. verifiers/README.md)
 baseline/  baseline.py (tek seferlik VLM), run_baseline.py (CLI), prompts/*.md
 eval/      normalize.py, runs.py (koşu okuyucu), metrics.py (doğruluk, CI, McNemar), run_eval.py,
-           ablation.py, error_analysis.py, verifier_stats.py, cost_report.py
+           ablation.py, error_analysis.py, verifier_stats.py, cost_report.py, noise.py, toolchain_analysis.py
 experiments/ coord_frames (koordinat deneyi), verifier_check (verifier'ların gold/yanlış aday ölçümü)
 demo/      app.py (Gradio)
 tests/     pytest; mocks.py sahte araç/verifier/LLM içerir
@@ -254,7 +325,11 @@ Soru metnini planner ile **aynı** biçimde vermek için `common.dataset.format_
 
 - **Adım** = bir planner kararı (araç çağrısı veya cevap). En fazla `max_steps` adım.
 - Son adımda araçlar kapatılır, planner cevap vermeye zorlanır. Böylece `max_steps`'te de bir aday cevap olur.
-- Durma: `verified` (verifier onayı) · `unverifiable` (verifier "doğrulanamadı" dedi; ret değil, cevap kabul) · `planner_stop` (verifier kapalı/yok, ilk cevapta durur) · `max_steps` (son aday döner) · `error` (LLM kalıcı hatası).
+- Durma: `verified` (verifier onayı) · `unverifiable` (verifier "doğrulanamadı" dedi; ret değil, cevap kabul) · `planner_stop` (verifier kapalı/yok, ilk cevapta durur) · `max_steps` (son aday döner) · `kept_draft` (kapı taslağı geri getirdi) · `error` (LLM kalıcı hatası).
+- **Taslak** (`agent.draft_first`): döngüden önce araçsız bir bakış (baseline ile aynı çağrı) verifier'a gider. Onaylanırsa `verify_draft_stop=true` iken araçsız durulur; `false` iken planner yine araçla kontrol eder ve onaylı cevabı tekrar söylerse yeniden doğrulanmadan durur.
+- **Değişiklik kapısı** (`agent.change_policy`, yalnızca verifier açıkken ve taslak varken): `strict` taslaktan farklı cevabı ancak verifier onu onaylarsa (ya da taslağı reddettiyse) geçirir; `veto` farklı cevabı geçirir, yalnızca verifier onu açıkça reddederse (ya da onaylı taslaktan onaysız cevaba geçilirse) taslağı geri getirir; `free` kapı yok. Taslak reddedildiyse hiçbir politika onu geri getirmez. Geri alınan cevap `meta.planner_final`'da durur.
+- **Koordinatlar** (`agent.coord_frame`): `norm1000`'de planner 0–1000 göreli koordinat verir; executor araç şemasındaki `frame` işaretlerine göre (`x`/`y`/`len`; `draw.positions` için `shape`'e bağlı) piksele çevirir ve `data["_params_px"]`'e yazar. Araçlar gözlem metnini aynı çerçevede üretir; planner'a verinin çerçevedeki kopyası (`data["view_norm1000"]`) gösterilir, ham pikseller verifier'lar için aynen kalır. Alanlar (`min_area`, `area`) her iki çerçevede de pikseldir. "Kırpılmış görselde orijinal koordinat" düzeltmesi (`_box_frame_fix`) yalnızca `pixel` modunda çalışır.
+- **Araç seti** (`agent.tools_by_category`): planner yalnızca kategorisinin araçlarını görür; izinsiz araç "bilinmeyen araç" hatasıdır.
 - Geçersiz planner çıktısı (bozuk JSON, bilinmeyen araç, hatalı parametre): hata planner'a gösterilip bir kez daha sorulur. Yine geçersizse adım `invalid` sayılır ve döngü devam eder.
 - Tekrar tespiti: aynı araç + aynı parametre + **aynı girdi görseli** ikinci kez çalıştırılmaz, planner'a uyarı gider. Verifier'ın reddettiği cevap tekrar gelirse yeniden doğrulanmaz.
 - Verifier çökerse cevap kabul edilir (`planner_stop`, adımda `error="verifier_error"`).

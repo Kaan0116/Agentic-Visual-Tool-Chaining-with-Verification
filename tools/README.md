@@ -68,8 +68,20 @@ Seçim ilkeleri:
 
 ## Sözleşme ve konvansiyonlar
 
-- **Koordinatlar piksel**, aracın çalıştığı görsele göre (sol üst köşe 0,0). Bu, planner
-  promptundaki (`agent/prompts/system.md`) kuralla aynı. Kutular `x1, y1, x2, y2` (x2/y2 hariç).
+- **Araçlar içeride hep pikselle çalışır**, aracın çalıştığı görsele göre (sol üst köşe 0,0). Kutular
+  `x1, y1, x2, y2` (x2/y2 hariç).
+- **Koordinat çerçevesi (v4, `tools/_frame.py`).** `agent.coord_frame: norm1000` iken planner koordinatları
+  0–1000 göreli verir; executor araç çalışmadan önce piksele çevirir. Bunun için:
+  - konum parametrelerine `params_schema`'da eksen işareti konur: `num(..., frame="x" | "y" | "len")`
+    (`box_props()` bunu kendisi yapar); başka bir parametreye bağlı liste için
+    `{"frame": {"by": "shape", "map": {"hline": "y", "vline": "x"}}}`;
+  - çıktı verisindeki koordinatlar `output_frames` ile işaretlenir (`{"objects[].bbox": "box", "region": "box"}`;
+    türler `x`, `y`, `len`, `box`, `pt`, `circle`); executor planner'a `data["view_norm1000"]` kopyasını gösterir,
+    ham pikseller `data`'da kalır;
+  - gözlem metninde koordinatları `fbox`, `fpt`, `fx`, `fy`, `flen` (+ `len_unit()`, `coord_note()`) ile yazın:
+    geçerli çerçevede biçimlenir (doğrudan çağrılarda piksel);
+  - planner'a farklı bir açıklama gerekiyorsa `description_norm1000`.
+  Alan eşikleri (`min_area`, `max_area`) ve filtre çekirdek boyutları her iki çerçevede de pikseldir.
 - Girdi BGR veya tek kanallı gri `uint8`. Araç girdiyi yerinde değiştirmez.
 - `Observation.text`: tek satırlık İngilizce özet (planner okur).
   `Observation.data`: önce özet anahtarlar (`count`, `size`, ...), sonra listeler. Planner

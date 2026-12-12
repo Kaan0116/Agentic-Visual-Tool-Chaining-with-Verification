@@ -217,3 +217,16 @@ Testler API çağırmaz (LLM adımları mock).
 - **Chart kapsamı:** sonraki darboğaz algı değil, olguların soruya yetmemesi (seri/lejant eşleştirme,
   alt grafikler).
 - **OCR LLM okuyucu:** ablation'da ayrı kol; yanlış ret oranı dev kümesinde yeniden ölçülmeli.
+
+
+## Second look (v4, ablation kolu)
+
+`verifiers/second_look.py`, config `verifiers.second_look: true` (CLI `agent.run --second-look`) iken registry
+kategori verifier'ını sarar: bağımsız kontrol "doğrulanamadı" derse aynı VLM'e aday cevabı GÖSTERMEDEN iki okuma
+yaptırılır (orijinal görsel; soruyla ilgili bölgenin büyütülmüş kırpımı, farklı ifadelerle). İki okuma tutarlı ve
+adayla aynıysa onay, tutarlı ama farklıysa ret + öneri, tutarsızsa doğrulanamadı. Kararlar
+`evidence["source"] = "second_look"`; `eval.verifier_stats` ayrı raporlar. **Bağımsız değildir** (planner ile aynı
+model): varsayılan sistemin parçası değil, `agent_verif2_strict` kolu olarak ölçülür.
+
+Bölge isteği (`verifiers/locate.py`) `verifiers.coord_frame`'e (null = `agent.coord_frame`) uyar: `norm1000`'de
+0–1000 göreli kutu istenir (Qwen3-VL), `pixel`'de modelin gördüğü görselin pikseli (Claude).

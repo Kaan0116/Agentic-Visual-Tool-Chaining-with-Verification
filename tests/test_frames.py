@@ -204,3 +204,28 @@ def test_loop_norm1000_disables_box_frame_fix(tmp_path):
     r = agent.run(make_item(tmp_path))
     assert "source" not in r.steps[1].params and not r.steps[1].data.get("_auto_original")
     assert r.steps[1].data["bbox"] == [0, 0, 36, 27]  # 40x30 çalışma görselinin %90'ı
+
+
+def test_claude_config_keeps_v3_behaviour():
+    """configs/claude.yaml: pixel çerçeve, strict kapı, onaylı taslakta dur, tüm araçlar; planner promptu v3 ile aynı."""
+    import subprocess
+    from agent.planner import Planner
+    from common.config import load_config, resolve_path
+    cfg = load_config(resolve_path("configs/claude.yaml"))
+    a = cfg["agent"]
+    assert a["coord_frame"] == "pixel" and a["change_policy"] == "strict" and a["verify_draft_stop"] is True
+    assert a["tools_by_category"] is None and cfg["verifiers"]["coord_frame"] == "pixel"
+    assert cfg["verifiers"]["second_look"] is False and cfg["llm"]["provider"] == "anthropic"
+    llm, _ = mock_llm(["{}"])
+    system = Planner(llm, coord_frame="pixel").system_prompt
+    try:  # v3 sistem promptu (git geçmişi varsa birebir karşılaştır)
+        v3 = subprocess.run(["git", "show", "b986b68:agent/prompts/system.md"], capture_output=True, text=True,
+                            cwd=resolve_path("."), check=True).stdout
+    except Exception:  # noqa: BLE001 - sığ klon
+        v3 = None
+    if v3:
+        assert system == v3
+    assert "Pixel coordinates refer to the image the tool runs on" in system and "{{" not in system
+    # pixel modunda executor şemaları "frame" işareti dışında aynı
+    specs = {s["name"]: s for s in real_executor("pixel").specs()}
+    assert specs["crop"]["params_schema"]["properties"]["x1"]["description"] == "left edge, pixels"
