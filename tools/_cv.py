@@ -103,8 +103,11 @@ def clamp_box(x1: float, y1: float, x2: float, y2: float, w: int, h: int,
     if (cx1, cy1, cx2, cy2) != (round(x1), round(y1), round(x2), round(y2)):
         notes.append(f"box clamped to image bounds {w}x{h}")
     if cx2 - cx1 < min_size or cy2 - cy1 < min_size:
-        raise ValueError(f"box ({x1:.0f},{y1:.0f})-({x2:.0f},{y2:.0f}) is empty or outside the "
-                         f"{w}x{h} image; use pixel coordinates of the image the tool runs on")
+        from tools._frame import current, fbox
+        fr = current()
+        where = ("use 0-1000 coordinates relative to the image the tool runs on" if fr is not None and fr.norm
+                 else "use pixel coordinates of the image the tool runs on")
+        raise ValueError(f"box {fbox([x1, y1, x2, y2])} is empty or outside the {w}x{h} image; {where}")
     return (cx1, cy1, cx2, cy2), notes
 
 
@@ -143,8 +146,12 @@ def fg_fraction(mask: np.ndarray) -> float:
 
 
 # params_schema parçaları
-def num(desc: str, minimum=None, maximum=None, default=None, integer: bool = False) -> dict:
+def num(desc: str, minimum=None, maximum=None, default=None, integer: bool = False, frame=None) -> dict:
+    """frame: koordinat ekseni ("x" | "y" | "len"; bkz. tools/_frame.py). norm1000 çerçevesinde bu parametre
+    planner'dan 0-1000 göreli gelir ve araç çalışmadan önce piksele çevrilir."""
     d = {"type": "integer" if integer else "number", "description": desc}
+    if frame is not None:
+        d["frame"] = frame
     if minimum is not None:
         d["minimum"] = minimum
     if maximum is not None:
@@ -169,8 +176,8 @@ def box_props(desc_prefix: str = "") -> dict:
     p = desc_prefix
     # minimum yok: sınır dışı değerler hata yerine araç içinde sıkıştırılır (clamp_box)
     return {
-        "x1": num(f"{p}left edge, pixels"),
-        "y1": num(f"{p}top edge, pixels"),
-        "x2": num(f"{p}right edge (exclusive), pixels"),
-        "y2": num(f"{p}bottom edge (exclusive), pixels"),
+        "x1": num(f"{p}left edge, pixels", frame="x"),
+        "y1": num(f"{p}top edge, pixels", frame="y"),
+        "x2": num(f"{p}right edge (exclusive), pixels", frame="x"),
+        "y2": num(f"{p}bottom edge (exclusive), pixels", frame="y"),
     }

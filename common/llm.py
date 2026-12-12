@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import random
 import re
 import threading
@@ -26,6 +27,8 @@ from typing import Callable, Optional, Sequence, Union
 
 from common.config import load_config, resolve_path
 from common.images import ImageInput, encode_image
+
+log = logging.getLogger(__name__)
 
 
 class LLMError(RuntimeError):
@@ -146,8 +149,8 @@ class _Backend:
     model: str
 
     def generate(self, system: Optional[str], prompt: str, images: list[EncodedImage],
-                 max_tokens: int) -> tuple[str, int, int, str]:
-        """-> (text, input_tokens, output_tokens, stop_reason)"""
+                 max_tokens: int, json_mode: bool = False) -> tuple[str, int, int, str]:
+        """-> (text, input_tokens, output_tokens, stop_reason). json_mode: yalnızca Ollama kullanır."""
         raise NotImplementedError
 
     def is_retryable(self, exc: Exception) -> bool:
@@ -186,7 +189,7 @@ class AnthropicBackend(_Backend):
         # disk önbelleği (cache_dir) ile sağlanır.
         self.fallbacks = bool(a.get("fallbacks", True)) and self.model in _ANTHROPIC_FALLBACK_MODELS
 
-    def generate(self, system, prompt, images, max_tokens):
+    def generate(self, system, prompt, images, max_tokens, json_mode=False):
         content = [{"type": "image", "source": {"type": "base64", "media_type": mt, "data": b64}}
                    for mt, b64 in images]
         content.append({"type": "text", "text": prompt})
@@ -236,7 +239,7 @@ class OpenAIBackend(_Backend):
         self.seed = cfg.get("seed")
         self.max_tokens_param = o.get("max_tokens_param", "max_tokens")
 
-    def generate(self, system, prompt, images, max_tokens):
+    def generate(self, system, prompt, images, max_tokens, json_mode=False):
         content = [{"type": "text", "text": prompt}]
         content += [{"type": "image_url", "image_url": {"url": f"data:{mt};base64,{b64}"}}
                     for mt, b64 in images]
@@ -286,13 +289,15 @@ class OllamaBackend(_Backend):
         self.options = {k: v for k, v in opts.items() if v is not None}
         self.client = httpx.Client(timeout=float(o.get("timeout_s") or cfg.get("timeout_s", 600)))
 
-    def generate(self, system, prompt, images, max_tokens):
+    def generate(self, system, prompt, images, max_tokens, json_mode=False):
         msgs = ([{"role": "system", "content": system}] if system else []) + \
                [{"role": "user", "content": prompt, **({"images": [b64 for _, b64 in images]} if images else {})}]
         body = {"model": self.model, "messages": msgs, "stream": False, "keep_alive": self.keep_alive,
                 "options": {**self.options, "num_predict": int(max_tokens)}}
         if self.think is not None:
             body["think"] = bool(self.think)
+        if json_mode:
+            body["format"] = "json"  # Ollama dil bilgisiyle JSON'a zorlar: bozuk planner çıktısı / boşa adım azalır
         resp = self.client.post(f"{self.base_url}/api/chat", json=body)
         if resp.status_code == 400 and "think" in resp.text.lower() and "think" in body:
             # düşünme modu olmayan model "think" alanını reddedebilir: bir daha göndermeden tekrar dene
@@ -341,7 +346,7 @@ class MockBackend(_Backend):
             responder = _seq
         self.responder = responder
 
-    def generate(self, system, prompt, images, max_tokens):
+    def generate(self, system, prompt, images, max_tokens, json_mode=False):
         text = self.responder(system, prompt, len(images))
         return text, (len(prompt) + len(system or "")) // 4 + 300 * len(images), len(text) // 4, "end_turn"
 
@@ -380,6 +385,13 @@ class LLM:
         self.cache_dir = resolve_path(cfg["cache_dir"]) if cfg.get("cache_dir") else None
         self.pricing = pricing if pricing is not None else (full.get("pricing") or {})
         self._sleep = time.sleep  # testlerde değiştirilebilir
+        o = dict(cfg.get("ollama") or {})
+        o.update(((o.pop("models", None) or {}).get(cfg.get("model"))) or {})
+        self._ollama_opts = o  # model bazında birleştirilmiş Ollama ayarları
+        # JSON modu: chat_json (planner, verifier'lar) ve baseline'ın JSON'lu çağrısı Ollama'da format=json ister
+        self.json_mode = bool(o.get("json_mode", False)) if self.provider == "ollama" else False
+        self.num_ctx = int(o.get("num_ctx", 16384)) if self.provider == "ollama" else None
+        self.ctx_warn_frac = float(o.get("ctx_warn_frac", 0.95))
 
         if self.provider == "anthropic":
             self.backend: _Backend = AnthropicBackend(cfg)
@@ -402,10 +414,14 @@ class LLM:
 
     # ---- ana çağrı
     def chat(self, prompt: str, images: Sequence[ImageInput] = (), system: Optional[str] = None,
-             max_tokens: Optional[int] = None, tag: str = "") -> LLMResponse:
+             max_tokens: Optional[int] = None, tag: str = "", json_mode: bool = False) -> LLMResponse:
+        """json_mode=True: cevap JSON nesnesi olmalı. Yalnızca Ollama'da ve llm.ollama.json_mode açıkken
+        sunucuya iletilir (format=json); diğer sağlayıcılarda yok sayılır."""
         max_tokens = max_tokens or self.max_tokens
         enc = [encode_image(im, self.max_image_side, self.image_format) for im in images]
-        key = self._cache_key(system, prompt, enc, max_tokens)
+        use_json = bool(json_mode and self.json_mode)
+        key = self._cache_key(system, prompt, enc, max_tokens, json_mode=use_json)
+        gen_kw = {"json_mode": True} if use_json else {}
 
         cached = self._cache_get(key)
         if cached is not None:
@@ -417,7 +433,7 @@ class LLM:
         for attempt in range(self.max_retries + 1):
             t0 = time.perf_counter()
             try:
-                text, in_tok, out_tok, stop = self.backend.generate(system, prompt, enc, max_tokens)
+                text, in_tok, out_tok, stop = self.backend.generate(system, prompt, enc, max_tokens, **gen_kw)
             except LLMError as e:
                 self._log(tag, system, prompt, enc, None, attempt, error=str(e), latency=time.perf_counter() - t0)
                 raise
@@ -433,6 +449,9 @@ class LLM:
             r = LLMResponse(text=text, input_tokens=in_tok, output_tokens=out_tok,
                             cost_usd=self.cost(in_tok, out_tok), latency_s=time.perf_counter() - t0,
                             model=self.model, stop_reason=stop)
+            if self.ctx_near_limit(in_tok):
+                log.warning("%s: istem %d token, num_ctx=%d sınırına çok yakın (Ollama baştan kırpabilir): %s",
+                            self.model, in_tok, self.num_ctx, tag)
             self._log(tag, system, prompt, enc, r, attempt, error=None)
             self._cache_put(key, r)
             _record_usage(r)
@@ -444,7 +463,8 @@ class LLM:
         """JSON nesnesi döndürür; parse edilemezse hatayı gösterip `retries` kez yeniden sorar."""
         cur, last_err = prompt, None
         for k in range(retries + 1):
-            r = self.chat(cur, images, system, max_tokens, tag=tag if k == 0 else f"{tag}#json_retry{k}")
+            r = self.chat(cur, images, system, max_tokens, tag=tag if k == 0 else f"{tag}#json_retry{k}",
+                          json_mode=True)
             try:
                 return parse_json(r.text), r
             except JSONParseError as e:
@@ -465,7 +485,11 @@ class LLM:
         delay = retry_after if retry_after is not None else self.backoff_base * (2 ** attempt)
         return min(self.backoff_max, delay) + random.uniform(0, 0.5)
 
-    def _cache_key(self, system, prompt, enc, max_tokens) -> str:
+    def ctx_near_limit(self, input_tokens: int) -> bool:
+        """Ollama: istem bağlamın (num_ctx) %95'ini aştı mı? Aşınca Ollama baştan sessizce kırpabilir."""
+        return bool(self.num_ctx and input_tokens and input_tokens >= self.ctx_warn_frac * self.num_ctx)
+
+    def _cache_key(self, system, prompt, enc, max_tokens, json_mode: bool = False) -> str:
         h = hashlib.sha256()
         meta = {"provider": self.provider, "model": self.model, "max_tokens": max_tokens,
                 "temperature": self.cfg.get("temperature"), "seed": self.cfg.get("seed"),
@@ -474,6 +498,8 @@ class LLM:
             o = dict(self.cfg.get("ollama") or {})
             o.update(((o.pop("models", None) or {}).get(self.model)) or {})
             meta["ollama"] = {"think": o.get("think", False), "num_ctx": o.get("num_ctx")}
+        if json_mode:  # yalnızca açıkken eklenir: eski (JSON modsuz) önbellek anahtarları değişmez
+            meta["json_mode"] = True
         h.update(json.dumps(meta, sort_keys=True).encode())
         h.update((system or "").encode("utf-8"))
         h.update(b"\x00" + prompt.encode("utf-8"))
@@ -516,6 +542,9 @@ class LLM:
             rec.update(response_summary=_summarize(r.text, 400), input_tokens=r.input_tokens,
                        output_tokens=r.output_tokens, cost_usd=round(r.cost_usd, 6),
                        latency_s=round(r.latency_s, 3), stop_reason=r.stop_reason, cached=r.cached)
+            if self.ctx_near_limit(r.input_tokens):
+                rec["ctx_near_limit"] = True
+                rec["num_ctx"] = self.num_ctx
         else:
             rec["latency_s"] = round(latency or 0.0, 3)
         self.log_path.parent.mkdir(parents=True, exist_ok=True)

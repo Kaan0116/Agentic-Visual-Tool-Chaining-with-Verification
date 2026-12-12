@@ -9,6 +9,7 @@ Kollar (arm):
   B  görsel <=1568 px gider, model 0-1000 normalize koordinat verir
   C  görsel <=1568 px gider, model GÖRDÜĞÜ görselin piksellerini verir, kod ölçekler
   D  görsel <=2576 px / 3.75 MP gider (Opus 4.7+ sınırı), model orijinal pikselleri verir
+  B, ajandaki agent.coord_frame=norm1000 ile aynı konvansiyondur (Qwen3-VL'nin doğal çerçevesi).
 
 Metrikler (hepsi orijinal görsel koordinatında):
   crop_ok   gold kutunun >= %90'ı tahmin kutusunda VE tahmin alanı <= 10x gold alanı  <- asıl ölçüt
@@ -23,6 +24,10 @@ Metrikler (hepsi orijinal görsel koordinatında):
     python -m experiments.coord_frames.run --dry-run              # maliyet tahmini, çağrı yok
     python -m experiments.coord_frames.run --provider mock         # boru hattı testi, çağrı yok
     python -m experiments.coord_frames.run --run-id v1             # gerçek koşu (API anahtarı gerekir)
+
+Yerel Qwen (Ollama; ajanla aynı 1024 px görsel sınırı, D kolu Qwen'de anlamsız olduğu için çıkarılır):
+    python -m experiments.coord_frames.run --config configs/kaggle.yaml --provider ollama \
+        --model qwen3-vl:8b-instruct --max-side 1024 --arms A B C --workers 1 --run-id qwen_v1
 """
 from __future__ import annotations
 
@@ -83,6 +88,7 @@ def fit(img: np.ndarray, max_side: int, max_pixels: float) -> np.ndarray:
 
 SENT_LIMITS = {"A": (1568, float("inf")), "B": (1568, float("inf")), "C": (1568, float("inf")),
                "D": (2576, 3.75e6)}
+BIG_SIDE = [1568]  # "büyük görsel" eşiği = A/B/C kollarının gönderim sınırı (--max-side ile değişir)
 
 
 def to_original(arm: str, box: dict, W: int, H: int, w: int, h: int) -> list[float]:
@@ -130,8 +136,8 @@ def ocr_hit(img: np.ndarray, pred, target: str) -> bool:
 def select(records: list[dict], n_small: int, seed: int) -> list[dict]:
     """Tüm büyük (>1568) item'lar + kontrol grubu olarak n_small küçük item."""
     found = [r for r in records if r["gold_box"]]
-    big = [r for r in found if max(r["size"]) > 1568]
-    small = [r for r in found if max(r["size"]) <= 1568]
+    big = [r for r in found if max(r["size"]) > BIG_SIDE[0]]
+    small = [r for r in found if max(r["size"]) <= BIG_SIDE[0]]
     random.Random(seed).shuffle(small)
     return big + small[:n_small]
 
@@ -161,7 +167,7 @@ def run_one(llm_by_arm: dict, rec: dict, arm: str, img: np.ndarray) -> dict:
     sent = fit(img, *SENT_LIMITS[arm])
     h, w = sent.shape[:2]
     prompt = PROMPT.format(target=rec["target_text"], frame=FRAME_TEXT[arm].format(W=W, H=H, w=w, h=h))
-    out = {"id": rec["id"], "arm": arm, "size": [W, H], "sent": [w, h], "big": max(W, H) > 1568,
+    out = {"id": rec["id"], "arm": arm, "size": [W, H], "sent": [w, h], "big": max(W, H) > BIG_SIDE[0],
            "ocr_control": rec["ocr_control"]}
     try:
         obj, r = llm_by_arm[arm].chat_json(prompt, images=[sent], system=SYSTEM, max_tokens=4000,
@@ -184,7 +190,7 @@ def summarize(rows: list[dict]) -> str:
              "| Errors | Cost |",
              "|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for arm in ARMS:
-        for name, keep in (("large (>1568 px)", True), ("small (<=1568 px)", False)):
+        for name, keep in ((f"large (>{BIG_SIDE[0]} px)", True), (f"small (<={BIG_SIDE[0]} px)", False)):
             rs = [r for r in rows if r["arm"] == arm and r["big"] == keep]
             if not rs:
                 continue
@@ -221,6 +227,9 @@ def frame_check(rows: list[dict]) -> str:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run-id", default=time.strftime("%Y%m%d_%H%M%S"))
+    ap.add_argument("--config", default=None, help="ör. configs/kaggle.yaml (Ollama ayarları)")
+    ap.add_argument("--max-side", type=int, default=None,
+                    help="A/B/C kollarının görsel sınırı (Claude: 1568; ajanın Qwen ayarı: 1024)")
     ap.add_argument("--provider", default=None, help="config.yaml'daki sağlayıcıyı ez (ör. mock)")
     ap.add_argument("--model", default=None)
     ap.add_argument("--n-small", type=int, default=15, help="kontrol grubu: <=1568 px item sayısı")
@@ -241,7 +250,11 @@ def main():
     ap.add_argument("--d-max-pixels", type=float, default=None, help="D kolunun alan sınırı (varsayılan 3.75e6)")
     args = ap.parse_args()
 
-    cfg = load_config()
+    cfg = load_config(args.config)
+    if args.max_side:
+        for a in ("A", "B", "C"):
+            SENT_LIMITS[a] = (args.max_side, float("inf"))
+        BIG_SIDE[0] = args.max_side
     if args.provider:
         cfg["llm"]["provider"] = args.provider
     if args.model:
@@ -263,7 +276,7 @@ def main():
     if args.limit:
         records = records[: args.limit]
     calls, cost = estimate(records, cfg)
-    n_big = sum(max(r["size"]) > 1568 for r in records)
+    n_big = sum(max(r["size"]) > BIG_SIDE[0] for r in records)
     print(f"{len(records)} items ({n_big} large, {len(records) - n_big} small) x {len(args.arms)} arms = "
           f"{len(records) * len(args.arms)} calls | model={cfg['llm']['provider']}/{cfg['llm']['model']} | "
           f"estimated cost ~${cost * len(args.arms) / len(ARMS):.2f}")

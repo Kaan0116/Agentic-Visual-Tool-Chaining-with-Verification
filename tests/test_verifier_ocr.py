@@ -11,6 +11,15 @@ from verifiers.registry import get_verifier
 needs_ocr = pytest.mark.skipif(not available_engines(), reason="OCR motoru kurulu değil")
 
 
+@pytest.fixture(autouse=True)
+def _pixel_frame():
+    """Buradaki sahte LLM kutuları piksel cinsinden (config.yaml varsayılanı norm1000). norm1000 testi:
+    test_locate_region_norm1000_scales_relative_box."""
+    from common.config import runtime_overrides
+    with runtime_overrides({"verifiers": {"coord_frame": "pixel"}}):
+        yield
+
+
 def item(question="What does the sign say?"):
     return Item(id="ocr_t", image_path="x.jpg", question=question, answer="", category="ocr")
 
@@ -313,3 +322,20 @@ def test_llm_read_truncated_answer_is_not_accepted(tmp_path):
     r = OCRVerifier(use_llm_region=True, use_llm_read=True, llm=llm).verify(
         item("Who is the author?"), img, "TOM PALME", [])
     assert not r.ok and r.suggested_answer == "TOM PALMER"
+
+
+def test_locate_region_norm1000_scales_relative_box(tmp_path):
+    from verifiers.locate import locate_region
+    img = np.full((500, 2000, 3), 255, np.uint8)  # modele 1568 px'e küçültülerek gider
+    llm, resp = _locating_llm(tmp_path, (100, 200, 300, 400))  # 0-1000 göreli
+    box, info = locate_region(llm, img, "q", frame="norm1000")
+    assert info["coord_frame"] == "norm1000"
+    # 0-1000 -> piksel: x * 2000/1000, y * 500/1000; üstüne %15 + kısa kenarın %1'i kenar payı
+    x1, y1, x2, y2 = 200, 100, 600, 200
+    px, py = 0.15 * (x2 - x1) + 5, 0.15 * (y2 - y1) + 5
+    assert box == [int(x1 - px), int(y1 - py), int(x2 + px), int(y2 + py)]
+    assert "0-1000 relative" in resp.prompts[0][1]
+    # piksel çerçevesinde kutu, modelin gördüğü (1568x392) görselin pikseli sayılır
+    llm2, resp2 = _locating_llm(tmp_path / "p", (100, 200, 300, 400))
+    box2, info2 = locate_region(llm2, img, "q", frame="pixel")
+    assert info2["coord_frame"] == "pixel" and "1568x392 px" in resp2.prompts[0][1]

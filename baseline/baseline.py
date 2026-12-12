@@ -48,7 +48,9 @@ def answer_full(item: Item, image: Optional[np.ndarray] = None, llm: Optional[LL
     if reasoning:
         prompt = _prompt("user_reasoning").replace("{{question}}", question)
         # Tek çağrı: chat_json'un yeniden sorması baseline'a ajanın sahip olmadığı ek şans/maliyet getirirdi.
-        r = llm.chat(prompt, images=[img], system=_prompt("system"), max_tokens=st["max_tokens"], tag=tag)
+        # json_mode: Ollama'da llm.ollama.json_mode açıkken format=json (planner'ın chat_json'u ile aynı koşul)
+        r = llm.chat(prompt, images=[img], system=_prompt("system"), max_tokens=st["max_tokens"], tag=tag,
+                     json_mode=True)
         try:
             obj = parse_json(r.text)
         except JSONParseError:

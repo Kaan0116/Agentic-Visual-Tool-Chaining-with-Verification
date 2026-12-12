@@ -8,20 +8,32 @@ Durma kuralları:
     için verifier yoksa planner'ın ilk cevabı             -> stopped_by="planner_stop"
   - max_steps planner adımı dolarsa son aday             -> stopped_by="max_steps"
   - LLM çağrısı kalıcı olarak başarısız olursa           -> stopped_by="error"
+  - değişiklik kapısı taslağı geri getirdiyse            -> stopped_by="kept_draft"
 
 agent.min_tool_calls = k > 0 ise planner en az k başarılı araç çağrısı yapmadan verdiği cevap reddedilir
 (adım "premature_answer" olarak sayılır, verifier'a gitmez). Son adımda bu kural uygulanmaz.
 
 Önce-bak-sonra-doğrula (agent.draft_first, varsayılan açık; v3):
   0. Taslak: model görsele araçsız bir kez bakıp cevap verir (baseline ile BİREBİR aynı çağrı; önbellek
-     paylaşılır). Taslak hemen verifier'a gider: onaylanırsa durulur (stopped_by="verified").
+     paylaşılır). Taslak hemen verifier'a gider.
+     - Onaylanırsa ve agent.verify_draft_stop=true (varsayılan) ise araç çağrılmadan durulur
+       (stopped_by="verified"). false ise planner yine en az min_tool_calls araçla kontrol eder; onaylı
+       taslağı tekrar söylerse yeniden doğrulanmadan durulur.
   1. Planner, taslağı araçlarla kontrol eder (en az min_tool_calls araç), sonra cevap verir.
-  2. Değişiklik kapısı (agent.change_policy="verifier"): planner'ın cevabı taslaktan farklıysa ve verifier
-     bu yeni cevabı onaylamadıysa (ve taslağı reddetmediyse) taslak korunur -> stopped_by="kept_draft".
-     Gerekçe (v2 dev koşusu): klasik CV araçları doğal fotoğraflarda yanlış sayılar üretiyor, planner bunlara
-     takılıp doğru ilk izlenimini bozuyordu (ajan %23.9 < baseline %38.0). "free" = eski davranış.
-  3. Güvenlik ağı: döngü geçerli bir cevap üretmeden biterse taslak kullanılır.
-  Verifier kapalıyken (ablation) kapı yoktur: planner'ın cevabı aynen kabul edilir.
+  2. Değişiklik kapısı (agent.change_policy; yalnızca verifier açıkken ve taslak varken):
+       strict (varsayılan; eski adı "verifier"): taslaktan farklı cevap ancak verifier onu ONAYLADIYSA ya da
+               taslağı REDDETTİYSE geçer; yoksa taslak korunur. v3 dev: net +3 soru.
+       veto:   taslaktan farklı cevap geçer; yalnızca verifier bu cevabı açıkça REDDETTİYSE (ok=False ve
+               "doğrulanamadı" değil) ya da taslağı onaylayıp yeni cevabı onaylamadıysa taslak korunur.
+       free:   kapı yok; planner'ın son cevabı.
+     Taslak reddedildiyse kapı hiçbir politikada taslağı geri getirmez.
+     Kapının geri aldığı cevap meta["planner_final"]'da saklanır (karşı-olgusal analiz: eval.run_eval).
+  3. Güvenlik ağı: döngü geçerli bir cevap üretmeden biterse taslak kullanılır (final_from="draft_fallback").
+  meta["final_from"]: "draft" | "planner" | "kept_draft" | "draft_fallback" (taslak yoksa "planner").
+
+Koordinat çerçevesi (agent.coord_frame): "norm1000" (varsayılan config) planner 0-1000 göreli koordinat verir,
+executor piksele çevirir; "pixel" eski davranış (ve yalnız onda _box_frame_fix). Bkz. tools/_frame.py.
+Araç seti (agent.tools_by_category): kategoriye göre planner'a gösterilen/kabul edilen araçlar.
 
 Bir "adım" = bir planner kararı (araç çağrısı ya da cevap). Son adımda araçlar
 kapatılır ve planner cevap vermeye zorlanır, böylece max_steps'te de bir aday olur.
@@ -44,6 +56,7 @@ from common.config import load_config
 from common.images import load_image
 from common.llm import LLM, LLMError, track_usage
 from common.types import Item, Result, Step, Verifier, VerifyResult
+from tools import _frame
 
 log = logging.getLogger(__name__)
 VerifierLookup = Callable[[str], Optional[Verifier]]
@@ -78,8 +91,33 @@ def _box_frame_fix(params: dict, working: np.ndarray, original: np.ndarray) -> b
     return exceeds_working and fits_original
 
 
+CHANGE_POLICIES = ("free", "strict", "veto")
+
+
+def normalize_policy(policy: Optional[str]) -> str:
+    p = str(policy or "strict").strip().lower()
+    p = {"verifier": "strict"}.get(p, p)  # v3'teki adı
+    if p not in CHANGE_POLICIES:
+        raise ValueError(f"change_policy {policy!r} geçersiz; {CHANGE_POLICIES} olmalı")
+    return p
+
+
+def apply_gate(policy: str, candidate: str, draft: str, accepted: set, rejected: set) -> bool:
+    """Değişiklik kapısı taslağı geri getirmeli mi? (yalnızca candidate != draft iken anlamlı)"""
+    if candidate == draft or draft in rejected:
+        return False
+    if policy == "strict":
+        return candidate not in accepted
+    if policy == "veto":
+        return candidate in rejected or (draft in accepted and candidate not in accepted)
+    return False
+
+
 def _obs_text(text: str, data: dict) -> str:
-    shown = {k: v for k, v in (data or {}).items() if not k.startswith("_")}
+    data = data or {}
+    view = data.get(_frame.VIEW_KEY)
+    src = view if isinstance(view, dict) else data  # norm1000: koordinatları çerçevede olan kopya
+    shown = {k: v for k, v in src.items() if not k.startswith("_") and k != _frame.VIEW_KEY}
     if not shown:
         return text
     s = json.dumps(shown, ensure_ascii=False, default=str)
@@ -95,22 +133,40 @@ class Agent:
         self.llm = llm or LLM(self.config)
         self.executor = executor or ToolExecutor(timeout_s=acfg.get("tool_timeout_s", 20))
         self.verifier_lookup = verifier_lookup or _default_verifier_lookup
+        self.coord_frame = _frame.check_mode(acfg.get("coord_frame", _frame.PIXEL))
+        self.executor.coord_frame = self.coord_frame
         self.planner = Planner(self.llm, max_obs_chars=acfg.get("max_obs_chars", 800),
                                max_tokens=acfg.get("planner_max_tokens"),
-                               show_step_budget=bool(acfg.get("show_step_budget", False)))
+                               show_step_budget=bool(acfg.get("show_step_budget", False)),
+                               coord_frame=self.coord_frame)
         self.default_max_steps = int(acfg.get("max_steps", 6))
         self.send_working_image = bool(acfg.get("send_working_image", True))
         self.max_repeats = int(acfg.get("max_repeats", 2))
         self.min_tool_calls = int(acfg.get("min_tool_calls", 0) or 0)
         self.auto_original_frame = bool(acfg.get("auto_original_frame", True))
         self.draft_first = bool(acfg.get("draft_first", False))  # config.yaml'da açık
-        self.change_policy = str(acfg.get("change_policy", "verifier"))
+        self.change_policy = normalize_policy(acfg.get("change_policy", "strict"))
+        self.verify_draft_stop = bool(acfg.get("verify_draft_stop", True))
+        tbc = acfg.get("tools_by_category") or None
+        self.tools_by_category: Optional[dict] = dict(tbc) if tbc else None
+        if self.tools_by_category:
+            known = set(self.executor.registry)
+            for cat, names in self.tools_by_category.items():
+                missing = sorted(set(names or []) - known)
+                if missing:
+                    log.warning("tools_by_category[%s]: kayıtlı olmayan araç(lar) %s yok sayılıyor", cat, missing)
         self._warned: set[str] = set()
         self.writer = TraceWriter(run_id or new_run_id(), acfg.get("runs_dir", "runs")) if save_trace else None
         if self.writer:
             self.writer.write_config(self.config)
 
     # ------------------------------------------------------------------
+    def allowed_tools(self, category: str) -> Optional[list[str]]:
+        """Kategorinin araç seti; None = tüm araçlar."""
+        if not self.tools_by_category or category not in self.tools_by_category:
+            return None
+        return list(self.tools_by_category[category] or [])
+
     def run(self, item: Item, max_steps: Optional[int] = None, use_verifier: bool = True,
             image: Optional[np.ndarray] = None, min_tool_calls: Optional[int] = None) -> Result:
         result = None
@@ -179,7 +235,13 @@ class Agent:
                 if vr is not None and vr.ok:
                     accepted.add(draft)
                     stopped_by = "verified"
-                    max_steps = 0  # döngüye girme
+                    if self.verify_draft_stop:
+                        max_steps = 0  # döngüye girme
+                    else:
+                        feedback.append(
+                            f"Your DRAFT answer {draft!r} from a direct look was ACCEPTED by the verifier: {vr.reason} "
+                            f"Still CHECK it with tools before answering; keep it unless the tools give clear, "
+                            f"consistent evidence against it.")
                 elif vr is not None and not (vr.evidence or {}).get("unverifiable") and not vr.reason.startswith(
                         "VERIFIER HATASI"):
                     rejected.add(draft)
@@ -192,14 +254,20 @@ class Agent:
                         f"Your DRAFT answer from a direct look (no tools) is {draft!r}. Your job now is to CHECK it "
                         f"with tools. Keep the draft unless the tools give clear, consistent evidence against it; "
                         f"classical CV counts and areas are often wrong on natural photos. Then answer.")
+            allowed = self.allowed_tools(item.category)
+            specs = self.executor.specs(allowed)
+
+            def _validate(name, params, _allowed=allowed):
+                return self.executor.validate(name, params, _allowed)
+
             for i in range(max_steps):
                 final_step = i == max_steps - 1
-                specs = self.executor.specs()
+                stopped_by = "max_steps"  # döngüye girildiyse önceki (taslak) durumu geçersiz
                 try:
                     d = self.planner.decide(
                         hidden, original,
                         working if (self.send_working_image and version != 0) else None,
-                        steps, specs, self.executor.validate, feedback,
+                        steps, specs, _validate, feedback,
                         step_no=i + 1, max_steps=max_steps, final_step=final_step)
                 except LLMError as e:
                     step = Step(i, "", "error", {}, f"HATA: LLM çağrısı başarısız: {e}", error="llm_error")
@@ -238,8 +306,8 @@ class Agent:
                         continue
                     seen[key] = i
                     note = ""
-                    if (d.source != "original" and version != 0 and self.auto_original_frame
-                            and _box_frame_fix(d.params, working, original)):
+                    if (self.coord_frame == _frame.PIXEL and d.source != "original" and version != 0
+                            and self.auto_original_frame and _box_frame_fix(d.params, working, original)):
                         # Küçük VLM'lerin sık hatası: crop'tan sonra orijinal görselin koordinatlarını vermek
                         d.source = "original"
                         params["source"] = "original"
@@ -285,6 +353,12 @@ class Agent:
                     yield AgentEvent("step", step)
                     stopped_by = "planner_stop"
                     break
+                if cand in accepted:  # verifier bu cevabı zaten onayladı (ör. onaylı taslak)
+                    step.observation_text = "verifier bu cevabı daha önce onayladı; yeniden doğrulanmadı."
+                    steps.append(step)
+                    yield AgentEvent("step", step)
+                    stopped_by = "verified"
+                    break
                 if cand in rejected:
                     step.observation_text = ("UYARI: bu cevap verifier tarafından zaten reddedildi; "
                                              "tekrar doğrulanmadı.")
@@ -323,11 +397,11 @@ class Agent:
 
         # Değişiklik kapısı ve güvenlik ağı (yalnızca taslak varsa)
         final_from = "planner"
+        planner_final = candidate
         if draft is not None:
             if not candidate:
                 candidate, final_from = draft, "draft_fallback"
-            elif (verifier is not None and self.change_policy == "verifier" and candidate != draft
-                  and candidate not in accepted and draft not in rejected):
+            elif verifier is not None and apply_gate(self.change_policy, candidate, draft, accepted, rejected):
                 candidate, final_from, stopped_by = draft, "kept_draft", "kept_draft"
             elif candidate == draft:
                 final_from = "draft"
@@ -338,6 +412,10 @@ class Agent:
                   "elapsed_s": round(time.perf_counter() - t_start, 3), "model": self.llm.model,
                   "provider": self.llm.provider, "max_steps": max_steps_cfg, "use_verifier": use_verifier, "min_tool_calls": min_tools,
                   "draft": draft, "final_from": final_from, "change_policy": self.change_policy,
+                  "planner_final": planner_final, "verify_draft_stop": self.verify_draft_stop,
+                  "coord_frame": self.coord_frame, "tools_allowed": self.allowed_tools(item.category),
+                  "n_tool_calls": sum(1 for s in steps if s.tool not in ("answer", "invalid", "error", "draft")
+                                      and not s.error),
                   "verifier": type(verifier).__name__ if verifier else None,
                   "run_id": self.writer.run_id if self.writer else None})
         if self.writer:

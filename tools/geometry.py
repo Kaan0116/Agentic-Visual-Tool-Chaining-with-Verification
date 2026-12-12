@@ -6,16 +6,22 @@ import numpy as np
 
 from common.types import Observation, Tool
 from tools._cv import MAX_SIDE, box_props, boolean, clamp_box, enum, num, size_str
+from tools._frame import coord_note, fbox
 
 
 class Crop(Tool):
     name = "crop"
     description = ("Crop a rectangular region (pixel box x1,y1,x2,y2 of the image the tool runs on). "
                    "Use it to focus on small text, one chart panel, an axis/legend, or a sub-area to count.")
+    description_norm1000 = ("Crop a rectangular region (box x1,y1,x2,y2 in 0-1000 coordinates relative to the image "
+                            "the tool runs on). Use it to focus on small text, one chart panel, an axis/legend, or a "
+                            "sub-area to count.")
+    output_frames = {"bbox": "box"}
     params_schema = {
         "type": "object",
         "properties": {**box_props(),
-                       "padding": num("extra margin added on every side, pixels", 0, 2000, 0, integer=True)},
+                       "padding": num("extra margin added on every side, pixels", 0, 2000, 0, integer=True,
+                                      frame="len")},
         "required": ["x1", "y1", "x2", "y2"],
     }
 
@@ -26,7 +32,7 @@ class Crop(Tool):
         (bx1, by1, bx2, by2), notes = clamp_box(x1 - padding, y1 - padding, x2 + padding, y2 + padding,
                                                  w, h, min_size=2)
         out = image[by1:by2, bx1:bx2].copy()
-        text = f"Cropped ({bx1},{by1})-({bx2},{by2}) of the {w}x{h} image -> {size_str(out)}."
+        text = f"Cropped box {fbox([bx1, by1, bx2, by2])}{coord_note()} of the {w}x{h} image -> {size_str(out)}."
         if notes:
             text += " Note: " + "; ".join(notes) + "."
         return Observation(text=text, image=out,

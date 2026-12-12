@@ -33,6 +33,10 @@ class Tool:  # tools/base.py
     name: str = ""
     description: str = ""  # planner'a gösterilecek kısa açıklama
     params_schema: dict = {"type": "object", "properties": {}}  # JSON-schema benzeri
+    # EK (v4, koordinat çerçevesi; bkz. tools/_frame.py): çıktı verisindeki koordinatların yolu -> türü
+    # ({"objects[].bbox": "box"}) ve norm1000 çerçevesinde planner'a gösterilecek açıklama ("" = description)
+    output_frames: dict = {}
+    description_norm1000: str = ""
 
     def run(self, image: np.ndarray, **params) -> Observation:
         raise NotImplementedError

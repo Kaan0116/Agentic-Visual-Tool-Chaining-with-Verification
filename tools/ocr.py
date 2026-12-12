@@ -15,6 +15,7 @@ import numpy as np
 
 from common.types import Observation, Tool
 from tools._cv import as_bgr, as_gray, box_props, clamp_box, enum, num
+from tools._frame import coord_note, fbox
 
 _lock = threading.Lock()
 _engines: dict = {}
@@ -191,6 +192,12 @@ class OCR(Tool):
                    "0-1 and its pixel box, in reading order. Optionally restrict to a box x1,y1,x2,y2. Tips: crop + "
                    "resize (2-3x) small text first; flip mirrored text with rotate first; low confidence (<0.8) "
                    "means the reading is uncertain. Does not change the working image.")
+    description_norm1000 = ("Read text (English and Chinese) with an OCR engine. Returns each text line with a "
+                            "confidence 0-1 and its box (0-1000 coordinates relative to the image), in reading "
+                            "order. Optionally restrict to a box x1,y1,x2,y2 (0-1000 relative). Tips: crop + resize "
+                            "(2-3x) small text first; flip mirrored text with rotate first; low confidence (<0.8) "
+                            "means the reading is uncertain. Does not change the working image.")
+    output_frames = {"region": "box", "lines[].bbox": "box"}
     params_schema = {
         "type": "object",
         "properties": {
@@ -217,14 +224,14 @@ class OCR(Tool):
             for l in lines:
                 l["bbox"] = [l["bbox"][0] + region[0], l["bbox"][1] + region[1],
                              l["bbox"][2] + region[0], l["bbox"][3] + region[1]]
-        where = f" in region {list(region)}" if region else ""
+        where = f" in region {fbox(region)}" if region else ""
         if not lines:
             text = (f"No text found{where} (min_conf={min_conf:g}). Try cropping closer, resize 2-3x, enhance "
                     f"contrast, or lower min_conf.")
         else:
-            shown = "; ".join(f"{l['text']!r} ({l['conf']:.2f}) at {l['bbox']}" for l in lines[:25])
+            shown = "; ".join(f"{l['text']!r} ({l['conf']:.2f}) at {fbox(l['bbox'])}" for l in lines[:25])
             more = f"; ... +{len(lines) - 25} more lines" if len(lines) > 25 else ""
-            text = f"OCR found {len(lines)} line(s){where}: {shown}{more}."
+            text = f"OCR found {len(lines)} line(s){where}{coord_note()}: {shown}{more}."
         if notes:
             text += " Note: " + "; ".join(notes) + "."
         data = {"n_lines": len(lines), "full_text": join_lines(lines),

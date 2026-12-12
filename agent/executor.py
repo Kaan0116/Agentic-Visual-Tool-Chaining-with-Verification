@@ -3,6 +3,10 @@
 - tools/ altındaki Tool alt sınıflarını otomatik bulur (veya açık liste alır)
 - params_schema'ya göre parametre doğrular (planner'a geri bildirim için hata listesi döner)
 - Aracı ayrı thread'de timeout ile çalıştırır; her hatada Observation(text="HATA: ...") döner
+- Koordinat çerçevesi (coord_frame, bkz. tools/_frame.py): norm1000'de planner'ın 0-1000 parametreleri
+  araç çalışmadan önce piksele çevrilir (data["_params_px"]); araç gözlem metnini aynı çerçevede yazar;
+  çıktı verisinin çerçevedeki kopyası data["view_norm1000"]'e konur. Ham piksel veri verifier'lar için aynen kalır.
+- İzinli araç kümesi (allowed): kategoriye göre araç seti (config agent.tools_by_category). None = tüm araçlar.
 """
 from __future__ import annotations
 
@@ -15,6 +19,7 @@ import numpy as np
 
 from common.discovery import discover_subclasses
 from common.types import Observation, Tool
+from tools import _frame
 
 log = logging.getLogger(__name__)
 
@@ -117,7 +122,8 @@ def _coerce(v, typ):
 
 
 class ToolExecutor:
-    def __init__(self, tools: Optional[Iterable[Tool]] = None, timeout_s: float = 20.0):
+    def __init__(self, tools: Optional[Iterable[Tool]] = None, timeout_s: float = 20.0,
+                 coord_frame: str = _frame.PIXEL):
         tools = discover_tools() if tools is None else list(tools)
         self.registry: dict[str, Tool] = {}
         for t in tools:
@@ -125,24 +131,45 @@ class ToolExecutor:
                 log.warning("Aynı isimli iki araç: %s (sonuncusu geçerli)", t.name)
             self.registry[t.name] = t
         self.timeout_s = timeout_s
+        self.coord_frame = _frame.check_mode(coord_frame)
 
-    def specs(self) -> list[dict]:
-        return [t.spec() for t in self.registry.values()]
+    def names(self, allowed: Optional[Iterable[str]] = None) -> list[str]:
+        """Kayıtlı araçlar; allowed verilirse yalnızca izinliler (kayıt sırası korunur)."""
+        if allowed is None:
+            return list(self.registry)
+        allow = set(allowed)
+        return [n for n in self.registry if n in allow]
 
-    def validate(self, name: str, params: dict) -> tuple[list[str], dict]:
-        if name not in self.registry:
-            return [f"bilinmeyen araç: '{name}'. Geçerli araçlar: {sorted(self.registry)}"], params
+    def specs(self, allowed: Optional[Iterable[str]] = None) -> list[dict]:
+        out = []
+        for n in self.names(allowed):
+            t = self.registry[n]
+            spec = dict(t.spec())
+            if self.coord_frame == _frame.NORM and getattr(t, "description_norm1000", ""):
+                spec["description"] = t.description_norm1000
+            spec["params_schema"] = _frame.planner_schema(spec.get("params_schema") or {}, self.coord_frame)
+            out.append(spec)
+        return out
+
+    def validate(self, name: str, params: dict, allowed: Optional[Iterable[str]] = None) -> tuple[list[str], dict]:
+        names = self.names(allowed)
+        if name not in names:
+            return [f"bilinmeyen araç: '{name}'. Geçerli araçlar: {sorted(names)}"], params
         return validate_params(self.registry[name].params_schema, params or {})
 
     def execute(self, name: str, params: dict, image: np.ndarray) -> Observation:
+        """params planner'ın çerçevesindedir (coord_frame); piksele çevirme burada yapılır."""
         tool = self.registry.get(name)
         if tool is None:
             return Observation(text=f"HATA: bilinmeyen araç '{name}'")
         box: dict = {}
+        frame = _frame.Frame(self.coord_frame, int(image.shape[1]), int(image.shape[0]))
+        px_params = _frame.params_to_pixels(params or {}, tool.params_schema, frame)
 
         def _target():
             try:
-                box["obs"] = tool.run(image.copy(), **(params or {}))
+                with _frame.use(frame):  # araç metni koordinatları bu çerçevede yazar
+                    box["obs"] = tool.run(image.copy(), **px_params)
             except Exception as e:  # noqa: BLE001
                 box["err"] = f"{type(e).__name__}: {e}"
 
@@ -163,4 +190,9 @@ class ToolExecutor:
             obs = Observation(text=obs.text + " (UYARI: geçersiz/boş görsel yok sayıldı)", data=obs.data)
         obs.data = dict(obs.data or {})
         obs.data.setdefault("_elapsed_s", round(elapsed, 3))
+        if frame.norm:
+            if px_params != (params or {}):
+                obs.data["_params_px"] = px_params
+            if getattr(tool, "output_frames", None):
+                obs.data[_frame.VIEW_KEY] = _frame.data_view(obs.data, tool.output_frames, frame)
         return obs

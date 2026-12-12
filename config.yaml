@@ -35,6 +35,13 @@ llm:
     models:                    # model bazında geçersiz kılma
       qwen3:8b: {num_ctx: 8192}  # metin çağrıları kısa; küçük bağlam = daha az bellek (iki model birlikte yüklenebilsin)
       qwen3-vl:8b-instruct: {think: null}  # düşünme modu yok: 'think' alanı gönderilmez
+    json_mode: true            # v4: JSON beklenen çağrılarda (planner, verifier'lar, baseline/taslak) format=json gönder.
+                               # v2/v3'te küçük model ara sıra bozuk JSON / düz metin yazıyordu: adım ve çağrı boşa gidiyordu
+    ctx_warn_frac: 0.95        # istem num_ctx'in bu oranını aşarsa uyarı + logs/calls.jsonl'da ctx_near_limit (Ollama
+                               # sığmayan istemi baştan sessizce kırpar)
+    deterministic: false       # true: Kaggle betiği OLLAMA_NUM_PARALLEL=1 ile koşar (yavaş, tekrarlanabilir). false:
+                               # 3 paralel istek (hızlı). v3'te aynı prompt/seed ile iki baseline koşusu 71 sorunun
+                               # 14'ünde farklı cevap verdi: paralel GPU işleme sayısal olarak deterministik değil
   openai:
     base_url: null             # ör. http://localhost:8000/v1 (vLLM)
     api_key_env: OPENAI_API_KEY
@@ -50,6 +57,10 @@ pricing:
 
 agent:
   max_steps: 6                 # planner adımı sınırı (N)
+  coord_frame: norm1000        # v4: norm1000 = araç koordinatları aracın çalıştığı görsele göre 0-1000 GÖRELİ (Qwen3-VL'nin
+                               # doğal çerçevesi), executor piksele çevirir. pixel = v3 (orijinal piksel; Claude için).
+                               # Gerekçe: görsel 1024 px'e küçültülüp gidiyor, 235 görselin 95'i daha büyük; v2'de "kırpılmış
+                               # görselde orijinal koordinat" düzeltmesi 13 kez devreye girdi. Bkz. tools/_frame.py
   tool_timeout_s: 20
   send_working_image: true     # planner'a orijinalin yanında güncel çalışma görselini de gönder
   max_obs_chars: 800           # geçmişte gösterilen gözlem metni kırpma uzunluğu
@@ -57,8 +68,17 @@ agent:
   min_tool_calls: 1            # >0: planner bu kadar başarılı araç çağrısı yapmadan cevap veremez (son adım hariç).
                                # v2'de 1: ilk dev koşusunda planner araç denemeden pes ediyordu (ocr_32). 0 = serbest
   draft_first: true            # v3: önce araçsız bak (baseline ile aynı çağrı), sonra araçlarla doğrula
-  change_policy: verifier      # verifier: taslaktan farklı cevap ancak verifier onaylarsa (ya da taslağı reddettiyse)
-                               # geçer, yoksa taslak korunur. free: planner'ın son cevabı (v2 davranışı)
+  change_policy: strict        # strict (v3; eski adı 'verifier'): taslaktan farklı cevap ancak verifier onu onaylarsa (ya da
+                               # taslağı reddettiyse) geçer. veto: farklı cevap geçer, yalnızca verifier onu açıkça
+                               # reddederse taslak korunur. free: kapı yok (v2). v3 dev: strict net +3 soru, varsayılan kalır;
+                               # veto ve free ablation kolu olarak ölçülür (eval.ablation)
+  verify_draft_stop: true      # true: verifier taslağı onaylarsa araçsız durulur. false: yine en az min_tool_calls araçla
+                               # kontrol edilir (brief'in "en az iki adım" şartı için ölçülebilir)
+  tools_by_category:           # v4: planner'a kategoriye göre araç seti (null = 15 aracın hepsi). 8B planner her adımda
+                               # tüm şemaları okuyordu; klasik sayım araçları OCR/chart'ta işe yaramıyor
+    ocr: [crop, resize, rotate, enhance, convert_color, threshold, ocr]
+    chart: [crop, resize, rotate, enhance, ocr, draw, color_mask]
+    counting: [crop, resize, enhance, color_mask, threshold, morphology, count_components, find_contours, detect_shapes]
   auto_original_frame: true    # kutu çalışma görselini aşıp orijinale sığıyorsa aracı orijinalde çalıştır (ocr_5:
                                # crop'tan sonra orijinal koordinatlarla ocr çağrısı)
   show_step_budget: false      # true: ara adımlarda "Step i of N". false: yalnız "Step i" -> farklı N'li ablation
@@ -70,6 +90,9 @@ agent:
 verifiers:
   llm_model: null              # görsel gönderen verifier çağrıları (OCR bölge bulma); null = llm.model
   text_model: qwen3:8b         # yalnız metin çağrıları (chart hesabı, counting hedef tanımı); null = yukarıdaki
+  coord_frame: null            # OCR verifier'ın LLM'den bölge isteme çerçevesi; null = agent.coord_frame
+  second_look: false           # v4 ablation kolu: bağımsız kontrol "doğrulanamadı" derse aynı VLM'e cevabı göstermeden 2
+                               # bağımsız okuma yaptır (bkz. verifiers/second_look.py). BAĞIMSIZ DEĞİL (aynı model)
   ocr:
     llm_region: true           # ucuz OCR okumaları yetmezse LLM'den soruya göre bölge iste (1 çağrı)
     confident: 0.8             # ret için alternatif okumanın en düşük OCR güveni (Hafta 5'te ayarlanacak)

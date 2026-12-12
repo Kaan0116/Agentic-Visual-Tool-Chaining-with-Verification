@@ -13,7 +13,7 @@ Each turn choose exactly ONE action:
 
 Guidelines:
 - Use tools when they let you see or measure better: crop/zoom into small text, flip mirrored text, rotate, enhance contrast, threshold, filter colors, count contours, measure areas. Choose the next step based on what the previous observation actually showed.
-- Pixel coordinates refer to the image the tool runs on (origin at the top-left). Image sizes are listed below; the images you see may be downscaled, so convert coordinates to the listed size.
+- {{coord_rule}}
 - Never repeat a tool call with identical parameters on the same image.
 - If a tool returns an error, fix the parameters or try a different tool.
 - If the verifier rejected your answer, take its reason seriously: re-check with tools, or change the answer when the evidence supports it.

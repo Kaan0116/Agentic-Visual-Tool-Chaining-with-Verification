@@ -14,6 +14,7 @@ import numpy as np
 from common.types import Observation, Tool
 from tools._cv import (COLORS, area_summary, as_bgr, as_gray, bbox_of, boolean, ensure_binary, enum, is_binary,
                        line_thickness, num, odd, put_label)
+from tools._frame import flen, len_unit
 
 MAX_LISTED = 300  # data'da listelenen en fazla nesne
 
@@ -72,6 +73,7 @@ class CountComponents(Tool):
                    "color_mask; non-binary input is auto-thresholded with Otsu. Filters blobs by area in pixels. "
                    "split_touching=true separates touching/overlapping objects with a distance-transform watershed. "
                    "Returns the count, areas and boxes, and an image with numbered boxes to check what was counted.")
+    output_frames = {"objects[].bbox": "box", "objects[].center": "pt"}
     params_schema = {
         "type": "object",
         "properties": {
@@ -136,6 +138,7 @@ class FindContours(Tool):
                    "area, perimeter, bounding box, circularity (1 = circle), share of the total area, and vertex "
                    "count if approx_epsilon > 0 (3 = triangle, 4 = rectangle...). Use it to count shapes, compare "
                    "bar heights or pie-sector areas. Returns an image with the contours drawn and numbered.")
+    output_frames = {"objects[].bbox": "box", "objects[].center": "pt"}
     params_schema = {
         "type": "object",
         "properties": {
@@ -212,17 +215,24 @@ class DetectShapes(Tool):
                    "lower 'sensitivity' finds more (and more false) circles. shape='line': find straight segments "
                    "(chart axes, grid lines, bar edges), optionally only horizontal or vertical. Radii and lengths are "
                    "in pixels; 0 = automatic. Returns the shapes and an image with them drawn.")
+    description_norm1000 = ("Hough transform. shape='circle': find round objects (coins, cells, dots, pie charts); "
+                            "lower 'sensitivity' finds more (and more false) circles. shape='line': find straight "
+                            "segments (chart axes, grid lines, bar edges), optionally only horizontal or vertical. "
+                            "Radii, distances and lengths are 0-1000 of the image's shorter side; 0 = automatic. "
+                            "Returns the shapes (0-1000 coordinates) and an image with them drawn.")
+    output_frames = {"circles[]": "circle", "lines[].p1": "pt", "lines[].p2": "pt", "lines[].length": "len"}
     params_schema = {
         "type": "object",
         "properties": {
             "shape": enum("what to detect", ["circle", "line"], "circle"),
-            "min_radius": num("circle: smallest radius in px (0 = auto)", 0, 5000, 0, integer=True),
-            "max_radius": num("circle: largest radius in px (0 = auto)", 0, 5000, 0, integer=True),
-            "min_dist": num("circle: min distance between centers in px (0 = auto)", 0, 5000, 0, integer=True),
+            "min_radius": num("circle: smallest radius in px (0 = auto)", 0, 5000, 0, integer=True, frame="len"),
+            "max_radius": num("circle: largest radius in px (0 = auto)", 0, 5000, 0, integer=True, frame="len"),
+            "min_dist": num("circle: min distance between centers in px (0 = auto)", 0, 5000, 0, integer=True,
+                            frame="len"),
             "sensitivity": num("circle: accumulator threshold (lower = more circles)", 5, 200, 30),
             "min_length": num("line: shortest segment in px (0 = auto, 1/10 of the shorter side)", 0, 10000, 0,
-                              integer=True),
-            "max_gap": num("line: max gap in px to join collinear pieces", 0, 500, 5, integer=True),
+                              integer=True, frame="len"),
+            "max_gap": num("line: max gap in px to join collinear pieces", 0, 500, 5, integer=True, frame="len"),
             "orientation": enum("line: keep only this direction (5 degree tolerance)",
                                 ["any", "horizontal", "vertical"], "any"),
             "annotate": boolean("return an image with the shapes drawn (becomes the working image)", True),
@@ -251,8 +261,9 @@ class DetectShapes(Tool):
                     if len(found) <= MAX_LISTED:
                         put_label(out, str(i), (x - r // 2, y), COLORS["red"])
             radii = [c[2] for c in found]
-            rtxt = f", radius {min(radii)}-{max(radii)} px" if radii else ""
-            return Observation(text=f"{len(found)} circles{rtxt} (min_dist={md}, sensitivity={sensitivity:g}).",
+            rtxt = f", radius {flen(min(radii))}-{flen(max(radii))}{len_unit()}" if radii else ""
+            return Observation(text=f"{len(found)} circles{rtxt} (min_dist={flen(md)}{len_unit()}, "
+                                    f"sensitivity={sensitivity:g}).",
                                image=out, data={"count": len(found), "circles": found[:MAX_LISTED]})
         # line
         # Zaten bir kenar haritası mı (seyrek beyaz çizgiler)? Beyaz arka planlı siyah-beyaz bir çizim de
@@ -277,6 +288,7 @@ class DetectShapes(Tool):
             for d in found[:MAX_LISTED]:
                 cv2.line(out, tuple(d["p1"]), tuple(d["p2"]), COLORS["red"], t)
         desc = "" if orientation == "any" else f" {orientation}"
-        longest = f", longest {found[0]['length']:.0f} px" if found else ""
-        return Observation(text=f"{len(found)}{desc} line segments (min_length={ml}px{longest}).", image=out,
+        longest = f", longest {flen(found[0]['length'])}{len_unit()}" if found else ""
+        return Observation(text=f"{len(found)}{desc} line segments (min_length={flen(ml)}{len_unit()}{longest}).",
+                           image=out,
                            data={"count": len(found), "lines": found[:100]})

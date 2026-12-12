@@ -266,12 +266,13 @@ def test_detect_lines_orientation():
 def test_draw_guides_and_shapes():
     img = np.zeros((100, 100), np.uint8)
     obs = run("draw", img, shape="hline", positions=[20, 70.4], color="green")
-    assert obs.image.ndim == 3 and obs.data["coords"] == [20, 70]
+    assert obs.image.ndim == 3 and obs.data["y"] == [20, 70]
     assert obs.image[20, 50].tolist() == [0, 200, 0]
     assert img.max() == 0  # girdi değişmedi
-    assert run("draw", img, shape="vline", x1=30).data["coords"] == [30]
+    assert run("draw", img, shape="vline", x1=30).data["x"] == [30]
     assert run("draw", img, shape="rect", x1=10, y1=10, x2=40, y2=40, label="A").image is not None
-    assert run("draw", img, shape="circle", x1=50, y1=50, radius=20).data["coords"] == [50, 50, 20]
+    d = run("draw", img, shape="circle", x1=50, y1=50, radius=20).data
+    assert d["center"] == [50, 50] and d["radius"] == 20
 
 
 def test_draw_missing_params_raises():

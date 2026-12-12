@@ -10,8 +10,16 @@ llm:
   max_retries: 5
   max_image_side: 1568
 
+agent:                         # v3 davranışı (Claude piksel çerçevesinde iyi; experiments/coord_frames/FINDINGS.md)
+  coord_frame: pixel
+  change_policy: strict
+  verify_draft_stop: true
+  tools_by_category: null      # 15 aracın hepsi
+
 verifiers:
   text_model: null             # verifier'ların metin çağrıları da planner modeliyle
+  coord_frame: pixel
+  second_look: false
 
 eval:
   judge:

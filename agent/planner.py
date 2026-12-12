@@ -20,6 +20,7 @@ import numpy as np
 from common.dataset import format_question
 from common.llm import LLM, JSONParseError
 from common.types import Item, Step
+from tools import _frame
 
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 # Şık harfi: "B", "(b)", "B.", "B) 12", "Answer: B" (verifiers.base._LETTER ile aynı mantık)
@@ -82,12 +83,15 @@ def _truncate(s: str, n: int) -> str:
 
 class Planner:
     def __init__(self, llm: LLM, prompts_dir: Path = PROMPTS_DIR, max_obs_chars: int = 800,
-                 max_tokens: Optional[int] = None, show_step_budget: bool = False):
+                 max_tokens: Optional[int] = None, show_step_budget: bool = False, coord_frame: str = _frame.PIXEL):
         self.llm = llm
+        self.coord_frame = _frame.check_mode(coord_frame)
         # show_step_budget=False: ara adımlarda "Step i of N" yerine "Step i" yazılır. Böylece farklı N'li
         # koşuların (ablation) son adıma kadarki prompt'ları birebir aynı olur ve disk önbelleğini paylaşır.
         self.show_step_budget = show_step_budget
         self.prompts = load_prompts(prompts_dir)
+        # pixel modunda metin v3'tekiyle birebir aynı (önbellek korunur)
+        self.system_prompt = render(self.prompts["system"], coord_rule=_frame.coord_rule(self.coord_frame))
         self.max_obs_chars = max_obs_chars
         self.max_tokens = max_tokens
 
@@ -141,6 +145,9 @@ class Planner:
             images += f"\nImage 2 = current WORKING image (tools run on it by default), size {ww}x{wh} px."
         else:
             images += "\nNo working image yet: tools run on the original image."
+        if self.coord_frame == _frame.NORM:
+            images += ("\nTool coordinates are 0-1000 relative to the image the tool runs on (not pixels); "
+                       "areas are in pixels.")
         return render(
             self.prompts["step"],
             question=format_question(item), images=images,
@@ -165,7 +172,7 @@ class Planner:
         prompt, d = base_prompt, Decision()
         for attempt in (1, 2):
             try:
-                obj, _ = self.llm.chat_json(prompt, images=images, system=self.prompts["system"],
+                obj, _ = self.llm.chat_json(prompt, images=images, system=self.system_prompt,
                                             max_tokens=self.max_tokens, tag=f"planner:{item.id}:s{step_no}")
                 d = self._validate(obj, tool_names, validate, final_step, (item.meta or {}).get("options"))
             except JSONParseError as e:

@@ -62,6 +62,7 @@ def summarize_log(path, since: Optional[str] = None) -> dict:
                     continue
                 agg["calls"] += 1
                 agg["cached"] += bool(r.get("cached"))
+                agg["ctx_near_limit"] += bool(r.get("ctx_near_limit"))
                 agg["input_tokens"] += r.get("input_tokens", 0) or 0
                 agg["output_tokens"] += r.get("output_tokens", 0) or 0
                 agg["cost_usd"] += 0.0 if r.get("cached") else (r.get("cost_usd", 0.0) or 0.0)
@@ -71,11 +72,12 @@ def summarize_log(path, since: Optional[str] = None) -> dict:
 
 def _print_group(title: str, groups: dict) -> None:
     print(f"\n### {title}\n")
-    print("| | çağrı | önbellek | hata | input tok | output tok | maliyet |")
-    print("|---|---:|---:|---:|---:|---:|---:|")
+    print("| | çağrı | önbellek | hata | bağlam sınırında | input tok | output tok | maliyet |")
+    print("|---|---:|---:|---:|---:|---:|---:|---:|")
     for k, g in sorted(groups.items(), key=lambda kv: -kv[1].get("cost_usd", 0)):
         print(f"| {k} | {int(g.get('calls', 0))} | {int(g.get('cached', 0))} | {int(g.get('errors', 0))} | "
-              f"{int(g.get('input_tokens', 0)):,} | {int(g.get('output_tokens', 0)):,} | ${g.get('cost_usd', 0):.4f} |")
+              f"{int(g.get('ctx_near_limit', 0))} | {int(g.get('input_tokens', 0)):,} | "
+              f"{int(g.get('output_tokens', 0)):,} | ${g.get('cost_usd', 0):.4f} |")
 
 
 # ------------------------------------------------------------------ tahmin
@@ -214,6 +216,9 @@ def main(argv=None) -> int:
     print(f"## {log}{' (since ' + args.since + ')' if args.since else ''}\n")
     print(f"Toplam: {int(t.get('calls', 0))} başarılı çağrı ({int(t.get('cached', 0))} önbellekten), "
           f"{int(t.get('errors', 0))} hatalı deneme, maliyet ${t.get('cost_usd', 0):.4f}")
+    if t.get("ctx_near_limit"):
+        print(f"UYARI: {int(t['ctx_near_limit'])} çağrıda istem num_ctx'in %95'ini aştı (ctx_near_limit): Ollama "
+              f"istemi baştan kırpmış olabilir. llm.ollama.num_ctx'i artırın ya da agent.max_obs_chars'ı azaltın.")
     _print_group("Modele göre", s["by_model"])
     _print_group("Çağrı türüne göre", s["by_kind"])
     return 0
