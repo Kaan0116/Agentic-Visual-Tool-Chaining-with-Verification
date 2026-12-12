@@ -11,6 +11,10 @@ referansta olanlar, Jaccard. Yalnızca hatasız araç adımları sayılır. `ocr
 yoktur: ayrı sütunda sayılır, precision'a girmez.
 
 Rapor için soru: "referans zincire yakın araç seçen ajan daha mı sık doğru?" -> Jaccard'a göre gruplu doğruluk.
+
+v4: koşu kategoriye göre araç setiyle yapıldıysa (meta.tools_allowed, config agent.tools_by_category), izinli
+araçlarla ulaşılamayan referans aileler "eksik" sayılmaz: recall/Jaccard yalnızca ulaşılabilir aileler üzerinden
+hesaplanır, ulaşılamayanlar "izin dışı" sütununda ayrı raporlanır.
 """
 from __future__ import annotations
 
@@ -81,6 +85,26 @@ def agent_families(tool: str, params: dict) -> list[str]:
     return [tool]
 
 
+# Bir aracın parametreye göre karşılık gelebileceği TÜM aileler (izinli araç setinin kapsamı için)
+TOOL_FAMILIES = {
+    "crop": {"crop"}, "resize": {"resize"}, "rotate": {"rotate", "flip"}, "convert_color": {"color_convert"},
+    "color_mask": {"color_filter"}, "threshold": {"threshold"}, "morphology": {"morphology"},
+    "enhance": {"contrast"}, "filter": {"smooth", "sharpen"}, "edge_detect": {"edges"},
+    "detect_shapes": {"line_detect", "circle_detect"}, "find_contours": {"contours"},
+    "count_components": {"contours", "watershed"}, "draw": {"draw"}, "ocr": {"ocr"},
+}
+
+
+def reachable_families(allowed) -> Optional[set[str]]:
+    """İzinli araçlarla ulaşılabilen aileler; allowed None ise None (= sınır yok)."""
+    if allowed is None:
+        return None
+    out: set[str] = set()
+    for t in allowed:
+        out |= TOOL_FAMILIES.get(t, {t})
+    return out
+
+
 def gt_families(names: list[str]) -> set[str]:
     out = set()
     for n in names or []:
@@ -93,7 +117,10 @@ def item_row(rec: dict) -> Optional[dict]:
     gt_names = rec["item"].meta.get("gt_toolchain")
     if not gt_names:
         return None
-    gt = gt_families(gt_names)
+    gt_all = gt_families(gt_names)
+    reach = reachable_families((rec.get("meta") or {}).get("tools_allowed"))
+    gt = gt_all if reach is None else gt_all & reach
+    unavailable = set() if reach is None else gt_all - reach
     used, n_ocr = set(), 0
     for s in rec["steps"]:
         if s.get("tool") in NON_TOOL or s.get("error"):
@@ -112,6 +139,7 @@ def item_row(rec: dict) -> Optional[dict]:
         "precision": len(inter) / len(used) if used else float("nan"),
         "jaccard": len(inter) / len(union) if union else float("nan"),
         "missed": sorted(gt - used), "extra": sorted(used - gt),
+        "unavailable": sorted(unavailable), "restricted": reach is not None,
     }
 
 
@@ -121,8 +149,9 @@ def _mean(xs):
 
 
 def summarize(rows: list[dict]) -> str:
-    out = ["| kategori | n | recall | precision | Jaccard | araçsız | doğruluk (Jaccard ≥ 0.3) | doğruluk (Jaccard < 0.3) |",
-           "|---|---|---|---|---|---|---|---|"]
+    out = ["| kategori | n | recall | precision | Jaccard | araçsız | izin dışı aile (ort.) | "
+           "doğruluk (Jaccard ≥ 0.3) | doğruluk (Jaccard < 0.3) |",
+           "|---|---|---|---|---|---|---|---|---|"]
     for cat in list(CATEGORY_ORDER) + ["all"]:
         rs = [r for r in rows if cat == "all" or r["category"] == cat]
         if not rs:
@@ -132,6 +161,7 @@ def summarize(rows: list[dict]) -> str:
         out.append(f"| {cat} | {len(rs)} | {pct(_mean(r['recall'] for r in rs))} | "
                    f"{pct(_mean(r['precision'] for r in rs))} | {pct(_mean(r['jaccard'] for r in rs))} | "
                    f"{pct(_mean(1.0 if not r['used'] and not r['n_ocr_calls'] else 0.0 for r in rs))} | "
+                   f"{_mean(len(r.get('unavailable') or []) for r in rs):.2f} | "
                    f"{pct(_mean(map(float, hi)))} (n={len(hi)}) | {pct(_mean(map(float, lo)))} (n={len(lo)}) |")
     for cat in CATEGORY_ORDER:
         rs = [r for r in rows if r["category"] == cat]
@@ -140,6 +170,9 @@ def summarize(rows: list[dict]) -> str:
         missed = Counter(f for r in rs for f in r["missed"]).most_common(5)
         extra = Counter(f for r in rs for f in r["extra"]).most_common(5)
         out.append(f"\n**{cat}** - en sık eksik aile: {missed or '-'}; referansta olmayan en sık aile: {extra or '-'}")
+        unav = Counter(f for r in rs for f in r.get("unavailable") or []).most_common(5)
+        if any(r.get("restricted") for r in rs):
+            out.append(f"  izinli araç setinde olmayan referans aileler (eksik sayılmadı): {unav or '-'}")
     return "\n".join(out)
 
 
