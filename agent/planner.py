@@ -76,6 +76,21 @@ def load_prompts(prompts_dir: Path = PROMPTS_DIR) -> dict[str, str]:
     return {p.stem: p.read_text(encoding="utf-8") for p in Path(prompts_dir).glob("*.md")}
 
 
+def _is_unverifiable(v) -> bool:
+    return (not v.ok) and bool((v.evidence or {}).get("unverifiable") or str(v.reason).startswith("VERIFIER HATASI"))
+
+
+def _verdict(v) -> str:
+    """Planner'a gösterilen verifier kararı. "Doğrulanamadı" bir RET değildir ve gerekçesi gösterilmez:
+    v4 dev'de bu kararlar "REJECTED - unverifiable: ... point to option C" diye gösteriliyordu; planner doğru
+    taslağı reddedilmiş sanıp güvenilmez ipucuna göre değiştiriyordu (verifier'lı free kol -11 pp)."""
+    if v.ok:
+        return f"ACCEPTED - {v.reason}"
+    if _is_unverifiable(v):
+        return "NOT CHECKED - the verifier could not check this answer (this is NOT evidence against it)"
+    return f"REJECTED - {v.reason}"
+
+
 def _truncate(s: str, n: int) -> str:
     s = s or ""
     return s if len(s) <= n else s[:n] + f" …[+{len(s) - n} karakter]"
@@ -114,15 +129,15 @@ class Planner:
                 line = f"[0] DRAFT ANSWER (direct look, no tools): {s.params.get('answer', '')!r}"
                 if s.verifier is not None:
                     v = s.verifier
-                    line += f"\n    verifier: {'ACCEPTED' if v.ok else 'REJECTED'} - {v.reason}"
+                    line += "\n    verifier: " + _verdict(v)
                 out.append(line)
                 continue
             if s.tool == "answer":
                 line = f"[{s.idx + 1}] thought: {s.thought}\n    ANSWER: {s.params.get('answer', '')!r}"
                 if s.verifier is not None:
                     v = s.verifier
-                    line += f"\n    verifier: {'ACCEPTED' if v.ok else 'REJECTED'} - {v.reason}"
-                    if v.suggested_answer:
+                    line += "\n    verifier: " + _verdict(v)
+                    if v.suggested_answer and not _is_unverifiable(v):
                         line += f" (suggested: {v.suggested_answer!r})"
                 if s.observation_text:
                     line += f"\n    note: {_truncate(s.observation_text, self.max_obs_chars)}"

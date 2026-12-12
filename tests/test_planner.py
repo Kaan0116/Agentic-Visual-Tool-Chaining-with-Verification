@@ -72,3 +72,21 @@ def test_answer_format_rules():
     assert normalize_answer_format("The image does not provide information about it.", None)[0] is None
     assert normalize_answer_format("UNKNOWN", None) == ("UNKNOWN", "")  # kısa OCR cevabı reddedilmez
     assert normalize_answer_format("TOM PALMER", None) == ("TOM PALMER", "")
+
+
+def test_unverifiable_verdict_is_not_shown_as_rejection():
+    from agent.planner import Planner
+    from common.types import Step, VerifyResult
+    unv = VerifyResult(ok=False, reason="unverifiable: the chart facts point to 'X' (option C), not 'D'",
+                       evidence={"unverifiable": True}, suggested_answer="C")
+    rej = VerifyResult(ok=False, reason="count fits option A", suggested_answer="A")
+    steps = [Step(-1, "", "draft", {"answer": "D"}, "", verifier=unv),
+             Step(0, "", "answer", {"answer": "D"}, "", verifier=unv),
+             Step(1, "", "answer", {"answer": "B"}, "", verifier=rej)]
+    h = Planner.__new__(Planner)
+    h.max_obs_chars = 800
+    text = Planner.format_history(h, steps)
+    first, second, third = text.split("\n[")[0], text.split("\n[")[1], text.split("\n[")[2]
+    assert "NOT CHECKED" in first and "REJECTED" not in first and "option C" not in first
+    assert "NOT CHECKED" in second and "suggested" not in second
+    assert "REJECTED - count fits option A" in third and "suggested: 'A'" in third
