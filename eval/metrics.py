@@ -115,6 +115,64 @@ def compare(base: Sequence[dict], other: Sequence[dict]) -> list[dict]:
     return rows
 
 
+FINAL_FROM_ORDER = ("draft", "planner", "kept_draft", "draft_fallback")
+
+
+def final_from_rows(records: Sequence[dict]) -> list[dict]:
+    """Final cevabın kaynağı (meta.final_from) dağılımı ve her kaynağın doğruluğu. Baseline'da alan yoktur."""
+    groups: dict[str, list] = {}
+    for r in records:
+        ff = (r.get("meta") or {}).get("final_from")
+        if ff:
+            groups.setdefault(ff, []).append(r)
+    order = [k for k in FINAL_FROM_ORDER if k in groups] + sorted(set(groups) - set(FINAL_FROM_ORDER))
+    n_all = len(records)
+    return [{"final_from": k, "n": len(groups[k]), "share": len(groups[k]) / max(1, n_all),
+             "correct": sum(1 for r in groups[k] if r["correct"]),
+             "accuracy": _mean(1.0 if r["correct"] else 0.0 for r in groups[k])} for k in order]
+
+
+def final_from_compact(records: Sequence[dict]) -> str:
+    """Tek hücrelik özet: 'draft:40 (55%) · planner:20 (30%) · ...' (parantez: o kaynağın doğruluğu)."""
+    rows = final_from_rows(records)
+    return " · ".join(f"{r['final_from']}:{r['n']} ({pct(r['accuracy'])})" for r in rows) or "-"
+
+
+def gate_counterfactual(records: Sequence[dict]) -> dict:
+    """Kapının geri aldığı cevaplar (final_from == kept_draft) için karşı-olgusal sayım, AYNI koşu içinde:
+    taslak (= final) doğru mu, planner'ın geri alınan cevabı (meta.planner_final) doğru olur muydu?
+    Doğruluk kural ile (eval.normalize.answers_match) hesaplanır; judge kullanılmaz (iki tarafa eşit davranmak için)."""
+    from eval.normalize import answers_match
+    out = {"n": 0, "draft_right": 0, "planner_right": 0, "both_wrong": 0, "both_right": 0}
+    for r in records:
+        meta = r.get("meta") or {}
+        if meta.get("final_from") != "kept_draft":
+            continue
+        item = r["item"]
+        d_ok = bool(answers_match(item, meta.get("draft") or r["final_answer"]))
+        p_ok = bool(answers_match(item, meta.get("planner_final") or ""))
+        out["n"] += 1
+        if d_ok and p_ok:
+            out["both_right"] += 1
+        elif d_ok:
+            out["draft_right"] += 1
+        elif p_ok:
+            out["planner_right"] += 1
+        else:
+            out["both_wrong"] += 1
+    out["net_gain"] = out["draft_right"] - out["planner_right"]  # kapının net katkısı (soru sayısı)
+    return out
+
+
+def format_gate(cf: dict) -> str:
+    if not cf.get("n"):
+        return "kapı hiçbir cevabı geri almadı"
+    return (f"kapı {cf['n']} cevabı geri aldı: taslak doğru/planner yanlış {cf['draft_right']}, "
+            f"planner doğru/taslak yanlış {cf['planner_right']}, ikisi de yanlış {cf['both_wrong']}"
+            + (f", ikisi de doğru {cf['both_right']}" if cf["both_right"] else "")
+            + f" -> net {cf['net_gain']:+d} soru")
+
+
 # ------------------------------------------------------------------ biçimleme
 def pct(x: float) -> str:
     return "-" if x != x else f"{100 * x:.1f}%"
@@ -124,7 +182,7 @@ def format_table(rows: Sequence[dict], cols: Sequence[tuple[str, str]]) -> str:
     """cols = [(anahtar, başlık)]. Markdown tablo."""
     def cell(r, k):
         v = r.get(k)
-        if k in ("accuracy", "acc_base", "acc_other", "accuracy_strict", "no_tool_share", "chance"):
+        if k in ("accuracy", "acc_base", "acc_other", "accuracy_strict", "no_tool_share", "chance", "share"):
             return pct(v)
         if k == "ci":
             return f"[{pct(r['ci_low'])}, {pct(r['ci_high'])}]"
@@ -155,3 +213,5 @@ JUDGE_COLS = [("accuracy_strict", "katı doğruluk (yalnız kural)"), ("judge_fl
 COMPARE_COLS = [("category", "kategori"), ("n", "n"), ("acc_base", "A"), ("acc_other", "B"), ("diff", "B-A"),
                 ("diff_ci", "fark %95 CI"), ("only_other_correct", "yalnız B doğru"),
                 ("only_base_correct", "yalnız A doğru"), ("mcnemar_p", "McNemar p")]
+FINAL_FROM_COLS = [("final_from", "final cevabın kaynağı"), ("n", "n"), ("share", "pay"), ("correct", "doğru"),
+                   ("accuracy", "doğruluk")]

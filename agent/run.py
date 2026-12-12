@@ -6,6 +6,8 @@
   python -m agent.run --ids ocr_1 chart_3 --no-verifier
   python -m agent.run --provider mock --limit 3          # API anahtarsız duman testi
   python -m agent.run --split dev --run-id agent_dev     # dev bölmesi; yarıda kalırsa aynı komut devam eder
+  python -m agent.run --split dev --change-policy veto   # v4 ablation kolları (bkz. eval/ablation.py)
+  python -m agent.run --split dev --no-draft --change-policy free --no-verifier
 """
 from __future__ import annotations
 
@@ -35,6 +37,13 @@ def main(argv=None) -> int:
     ap.add_argument("--no-verifier", action="store_true", help="ablation: verifier kapalı")
     ap.add_argument("--min-tool-calls", type=int, default=None,
                     help="cevaptan önce en az k başarılı araç çağrısı (config: agent.min_tool_calls)")
+    ap.add_argument("--change-policy", default=None, choices=["free", "strict", "veto"],
+                    help="değişiklik kapısı (config: agent.change_policy)")
+    ap.add_argument("--no-draft", action="store_true", help="araçsız taslak alma (config: agent.draft_first=false)")
+    ap.add_argument("--no-verify-draft-stop", action="store_true",
+                    help="onaylı taslakta da araçla kontrol et (config: agent.verify_draft_stop=false)")
+    ap.add_argument("--second-look", action="store_true",
+                    help="verifier 'doğrulanamadı' derse aynı VLM ile 2 bağımsız okuma (config: verifiers.second_look)")
     ap.add_argument("--run-id", default=None)
     ap.add_argument("--provider", default=None, help="config'teki llm.provider'ı ez (ör. mock)")
     ap.add_argument("--model", default=None, help="config'teki llm.model'i ez")
@@ -48,10 +57,29 @@ def main(argv=None) -> int:
 
     if args.provider == "mock" and not args.model:
         args.model = "mock"  # gerçek modelin fiyatı mock'a yazılmasın
-    llm_over = {k: v for k, v in {"provider": args.provider, "model": args.model}.items() if v}
-    # verifier'lar da (kendi load_config çağrılarıyla) aynı sağlayıcı/modeli görsün
-    with runtime_overrides({"llm": llm_over} if llm_over else None, args.config):
+    # verifier'lar da (kendi load_config çağrılarıyla) aynı sağlayıcı/modeli ve ayarları görsün
+    with runtime_overrides(cli_overrides(args) or None, args.config):
         return _run(args, load_config())
+
+
+def cli_overrides(args) -> dict:
+    """CLI bayrakları -> config geçersiz kılmaları (llm, agent, verifiers)."""
+    over: dict = {}
+    llm_over = {k: v for k, v in {"provider": args.provider, "model": args.model}.items() if v}
+    if llm_over:
+        over["llm"] = llm_over
+    agent_over = {}
+    if getattr(args, "change_policy", None):
+        agent_over["change_policy"] = args.change_policy
+    if getattr(args, "no_draft", False):
+        agent_over["draft_first"] = False
+    if getattr(args, "no_verify_draft_stop", False):
+        agent_over["verify_draft_stop"] = False
+    if agent_over:
+        over["agent"] = agent_over
+    if getattr(args, "second_look", False):
+        over["verifiers"] = {"second_look": True}
+    return over
 
 
 def _done(path) -> bool:
@@ -77,7 +105,10 @@ def _run(args, cfg: dict) -> int:
     if not args.no_resume:
         items = [it for it in items if not _done(agent.writer.dir / f"{safe_name(it.id)}.json")]
     print(f"run_id={run_id} | {n_all} item ({n_all - len(items)} zaten var, atlandı) | "
-          f"model={agent.llm.provider}/{agent.llm.model} | araçlar={sorted(agent.executor.registry)}")
+          f"model={agent.llm.provider}/{agent.llm.model} | çerçeve={agent.coord_frame} | "
+          f"taslak={agent.draft_first} | kapı={agent.change_policy} | "
+          f"second_look={bool((cfg.get('verifiers') or {}).get('second_look'))} | "
+          f"araç seti={'kategoriye göre' if agent.tools_by_category else 'hepsi'}")
     if not items:
         print(f"Hepsi tamam. Tablo: python -m eval.run_eval {agent.writer.dir}")
         return 0

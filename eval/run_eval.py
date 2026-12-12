@@ -20,8 +20,8 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from eval.judge import add_judge_args, judge_from_args
-from eval.metrics import (COMPARE_COLS, JUDGE_COLS, SUMMARY_COLS, compare, format_table, summarize,
-                          summarize_subgroups)
+from eval.metrics import (COMPARE_COLS, FINAL_FROM_COLS, JUDGE_COLS, SUMMARY_COLS, compare, final_from_rows,
+                          format_gate, format_table, gate_counterfactual, summarize, summarize_subgroups)
 from eval.runs import load_run, run_dir
 
 
@@ -67,6 +67,11 @@ def main(argv=None) -> int:
     cols = SUMMARY_COLS[:5] + JUDGE_COLS + SUMMARY_COLS[5:] if judge else SUMMARY_COLS
     print(f"## {d.name}  ({len(recs)} item{', judge=' + judge.model if judge else ''})\n")
     print(format_table(rows, cols))
+    ff = final_from_rows(recs)
+    if ff:
+        print("\nFinal cevabın kaynağı (taslak = araçsız ilk bakış; kept_draft = kapı planner'ı geri aldı):\n")
+        print(format_table(ff, FINAL_FROM_COLS))
+        print("\n" + format_gate(gate_counterfactual(recs)) + " (kural ile, aynı koşu içinde)")
     sub_rows = summarize_subgroups(recs)
     if sub_rows:
         print("\nAlt gruplar (OCR: Çince/Japonca/Korece karakterli sorular ayrı):\n")
