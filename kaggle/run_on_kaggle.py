@@ -118,17 +118,22 @@ def job_commands(a) -> list[str]:
                 f"{py} -m agent.run {cfg} --ids ocr_5 counting_1 chart_1 --run-id kaggle_smoke_agent"]
     if a.job == "baseline":
         return [f"{py} -m baseline.run_baseline {cfg} {sp} --run-id {a.tag}_{a.split}_baseline"]
-    if a.job == "agent":
+    from eval.ablation import ARMS
+    if a.job == "agent":  # v4: tam sistem (strict kapı) + verifier'sız kol
         n = a.steps[0]
-        return [f"{py} -m agent.run {cfg} {sp} --max-steps {n} {mt} --run-id {a.tag}_{a.split}_full_n{n}",
-                f"{py} -m agent.run {cfg} {sp} --max-steps {n} {mt} --no-verifier --run-id {a.tag}_{a.split}_noverif_n{n}"]
+        arms = [x for x in (a.arms or ["agent_verif_strict", "agent_free"]) if x != "baseline"]
+        return [f"{py} -m agent.run {cfg} {sp} --max-steps {n} {mt} {' '.join(ARMS[x])} "
+                f"--run-id {a.tag}_{a.split}_{x}_n{n}" for x in arms]
     if a.job == "ablation":
         # Büyük N önce: önbellek paylaşımı sayesinde küçük N'ler çoğunlukla önbellekten gelir
-        cmds = [f"{py} -m baseline.run_baseline {cfg} {sp} --run-id {a.tag}_{a.split}_baseline"]
+        arms = a.arms or ["baseline", *ARMS]
+        cmds = [f"{py} -m baseline.run_baseline {cfg} {sp} --run-id {a.tag}_{a.split}_baseline"] \
+            if "baseline" in arms else []
         for n in sorted(a.steps, reverse=True):
-            cmds.append(f"{py} -m agent.run {cfg} {sp} --max-steps {n} {mt} --run-id {a.tag}_{a.split}_full_n{n}")
-            cmds.append(f"{py} -m agent.run {cfg} {sp} --max-steps {n} {mt} --no-verifier "
-                        f"--run-id {a.tag}_{a.split}_noverif_n{n}")
+            for x in arms:
+                if x != "baseline":
+                    cmds.append(f"{py} -m agent.run {cfg} {sp} --max-steps {n} {mt} {' '.join(ARMS[x])} "
+                                f"--run-id {a.tag}_{a.split}_{x}_n{n}")
         return cmds
     raise SystemExit(f"bilinmeyen iş: {a.job}")
 
@@ -142,7 +147,7 @@ def report(a):
         n = a.steps[0]
     else:
         return
-    full = f"runs/{a.tag}_{a.split}_full_n{n}"
+    full = f"runs/{a.tag}_{a.split}_agent_verif_strict_n{n}"
     sh(f"{py} -m eval.run_eval {full} --compare runs/{a.tag}_{a.split}_baseline", check=False)
     sh(f"{py} -m eval.toolchain_analysis {full} --csv", check=False)
     sh(f"{py} -m eval.verifier_stats {full}", check=False)
@@ -156,13 +161,13 @@ def main(argv=None) -> int:
     ap.add_argument("--steps", nargs="+", type=int, default=[6],
                     help="agent: tek N; ablation: N listesi (ör. 2 4 6 8)")
     ap.add_argument("--min-tool-calls", type=int, default=None)
+    ap.add_argument("--arms", nargs="+", default=None,
+                    help="v4 kolları (eval/ablation.py ARMS); agent işi varsayılanı: agent_verif_strict agent_free")
     ap.add_argument("--config", default=None, help="ör. configs/kaggle.yaml")
     ap.add_argument("--hours", type=float, default=11.0, help="bu süreden sonra yeni komut başlatma")
     ap.add_argument("--prev", default=None, help="önceki results.zip yolu (yoksa /kaggle/input'ta aranır)")
     ap.add_argument("--skip-setup", action="store_true", help="pip kurulumunu atla (Ollama yine de başlatılır)")
     a = ap.parse_args(argv)
-    if a.job == "ablation" and a.steps == [6]:
-        a.steps = [2, 4, 6, 8]
 
     WORK.mkdir(parents=True, exist_ok=True)
     restore_previous(a.prev)

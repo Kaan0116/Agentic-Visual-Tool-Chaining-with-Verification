@@ -77,6 +77,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-reasoning", action="store_true", help="config baseline.reasoning=false gibi")
     ap.add_argument("--workers", type=int, default=1, help="paralel API çağrısı (rate-limit'e dikkat)")
     ap.add_argument("--no-resume", action="store_true", help="biten item'ları da yeniden çalıştır")
+    ap.add_argument("--no-cache", action="store_true",
+                    help="LLM disk önbelleğini kullanma (gürültü ölçümü için tekrar koşuları: eval.noise)")
     args = ap.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -88,6 +90,8 @@ def main(argv=None) -> int:
     over: dict = {"llm": {k: v for k, v in {"provider": args.provider, "model": args.model}.items() if v}}
     if args.no_reasoning:
         over["baseline"] = {"reasoning": False}
+    if args.no_cache:
+        over["llm"]["cache_dir"] = None
     cfg = load_config(args.config, over)
     items = select_items(args.split, args.categories, args.ids, args.limit)
     if not items:
