@@ -31,6 +31,9 @@ Bir ajan koşusu (71 soru) ~$0.30 ve 6 paralel işle ~8 dk; baseline ~$0.02.
 | h6: denetim düzeltmesi (promptta dev etiketi yok) + analiz ek açıklaması yalnız gösterim | 36 / 36 | 41 / 46 | **%61.3** | **+10.6 pp** |
 | h6 kontrol kolu: ek açıklama çalışma görseli olur (eski davranış) | 36 / 36 | 40 / 44 | %59.2 | +8.5 pp |
 
+| h7 ablation: verifier'sız (`--no-verifier`) | 36 / 36 | 47 / 44 | %64.1 | +13.4 pp |
+| h7: `draft_samples: 3` (çoğunluk oylu taslak) | 36 / 36 | 44 / 44 | %62.0 | +11.3 pp |
+
 h0–h5'in mutlak sayıları **iyimser**: h2–h5 promptundaki biçim örneği ("苏州, Suzhou değil") bir dev sorusunun
 (ocr_27) altın cevabıydı. h6'da veri setinde geçmeyen bir örnekle değiştirildi; h6 temiz karşılaştırmadır.
 
@@ -72,6 +75,15 @@ Chart %53→%70 / %67→%73.
 7. **Altyapı.** Paralel koşuda OCR motoru tek kilitte kuyruğa giriyordu ("OCR engine busy", h4'te 12 kez):
    motor havuzu + motor başına 2 onnxruntime iş parçacığı (boşta 4-10x hızlı).
 
+8. **Verifier'ın katkısı (h7 ablation): sıfır.** Verifier'sız kol %64.1, tam sistem %61.3; ama iki kol arasında
+   farklı çıkan 34 item'ın **hepsinde** verifier hem taslağa hem cevaba "doğrulanamadı" demişti: hiçbir kararı
+   değiştirmedi. Fark, planner geçmişindeki "verifier: NOT CHECKED" satırının istemi değiştirmesinden doğan
+   örnekleme gürültüsü. Haiku'da verifier cevapların ~%7'sini kontrol edebiliyor (chart onayları 8/8 doğru,
+   counting retleri ~%50 isabetli). Hipotezin "verifier katkısı" kısmı için asıl iş verifier kapsamı.
+9. **Çok örnekli taslak (h7):** 3 bağımsız bakışın çoğunluğu taslak doğruluğunu 36 → 37-38/71 yaptı, ajan %62.0
+   (tek taslak %61.3), maliyet +%16. Gürültü içinde; varsayılan kapalı (`agent.draft_samples: 1`). Oylar 71 sorunun
+   25-28'inde ayrışıyor: belirsizlik sinyali olarak ileride kullanılabilir.
+
 ## Gereksinim denetimi (proje planı + VTC-Bench)
 
 | Şart | Durum |
@@ -83,7 +95,7 @@ Chart %53→%70 / %67→%73.
 | Promptta dev etiketi yok | ✓ h6'dan itibaren (yukarıya bakın) |
 | temperature 0 / seed | Claude kabul etmiyor; önbellek + 2 tekrar ortalaması |
 | "En az iki adımlı döngü" | Verifier taslağı onaylarsa araçsız durulur (~%6). `verify_draft_stop: false` her cevapta en az bir araç ister |
-| Verifier katkısı ablation ile | Haiku için `--no-verifier` kolu henüz koşulmadı |
+| Verifier katkısı ablation ile | ✓ h7: Haiku'da ölçülebilir katkı yok (madde 8) |
 | VTC-Bench puanlaması LLM judge (varsayılan gpt-4o-mini) | Bizde katı kural; `--judge` ile judge'lı sütun ayrı |
 
 ## Açık kalanlar
