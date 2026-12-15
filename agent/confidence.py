@@ -7,9 +7,9 @@ Sinyaller (hepsi ucuz; ek LLM çağrısı yalnızca second look'ta):
     "independent" (kategori verifier'ı: OpenCV/OCR) ya da "second_look" (AYNI VLM'in yeniden okuması).
   - second look kararı (varsa): accept | reject | inconsistent | error.
 
-Seviye (Haiku dev izleri, iki koşu, örneklem İÇİ: 3/3 oy birliği + second look onayı -> taslak 35/38 doğru;
+Seviye (dev izleri, iki koşu, örneklem İÇİ: 3/3 oy birliği + second look onayı -> taslak 35/38 doğru;
 3/3 ama onaysız -> 25/51; bölünmüş oylarda çoğunluk taslağı -> 15/53):
-  high   : bağımsız verifier onayı (oylar ayrışsa da; Haiku dev'de 10/10 doğru), ya da oy birliği + aynı-model
+  high   : bağımsız verifier onayı (oylar ayrışsa da; dev'de 10/10 doğru), ya da oy birliği + aynı-model
            onayı (second look)
   low    : geçerli taslak yok, bağımsız ret, bölünmüş oylar, ya da second look taslakla çelişti/tutarsız
   medium : diğerleri (ör. oy birliği var ama kimse kontrol edemedi; ya da tek bakış ve onay yok)

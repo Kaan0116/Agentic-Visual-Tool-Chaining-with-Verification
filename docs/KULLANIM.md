@@ -3,7 +3,7 @@
 Veri setine bağlı olmadan, herhangi bir görsel ve serbest bir soruyla ajanı çalıştırmak için `agent.ask`:
 
 ```bash
-python -m agent.ask fis.jpg "How much did it cost in total?" --config configs/haiku.yaml
+python -m agent.ask fis.jpg "How much did it cost in total?" --config configs/claude_small.yaml
 python -m agent.ask foto.jpg "How many birds are in the picture?" --options "A=12,B=15,C=18"
 python -m agent.ask grafik.png "What is the value of the red bar?" --category chart
 python -m agent.ask foto.jpg "What color is the car?" --json --save-trace runs/ask_demo
@@ -22,7 +22,7 @@ Adımlar:
    0. taslak           cevap='137.50 EUR'
       -> araçsız ilk bakış
       verifier: ONAY - the verifier's own OCR reads '137.50 EUR' as a whole word in the region ...
-Maliyet: $0.0003 | LLM çağrısı: 2 | araç çağrısı: 0 | süre: 4.935 sn | model: anthropic/claude-haiku-5-5
+Maliyet: $0.0003 | LLM çağrısı: 2 | araç çağrısı: 0 | süre: 4.935 sn
 ```
 
 ### Bayraklar
@@ -31,7 +31,7 @@ Maliyet: $0.0003 | LLM çağrısı: 2 | araç çağrısı: 0 | süre: 4.935 sn |
 |---|---|
 | `--options "A=..,B=.."` | çoktan seçmeli şıklar (2-4 şık, harfler A-D; `"A: ..; B: .."` ve harfsiz `"3,7,9"` da olur). Cevap şık harfidir |
 | `--category auto\|ocr\|counting\|chart\|general` | verifier'ı (ve config'te `agent.tools_by_category` varsa araç setini) seçer. Varsayılan `auto` |
-| `--config DOSYA` | config (ör. `configs/haiku.yaml`); verilmezse `config.yaml` (yerel Ollama) |
+| `--config DOSYA` | config (ör. `configs/claude_small.yaml`); verilmezse `config.yaml` (yerel Ollama) |
 | `--max-steps N` | planner adım sınırı (config: `agent.max_steps`) |
 | `--json` | stdout'a tek bir JSON nesnesi (günlükler stderr'e); hata da JSON: `{"ok": false, "error": {"code", "message"}}` |
 | `--save-trace KLASÖR` | `KLASÖR/ask_<id>.json` (tüm adımlar), `KLASÖR/images/` (ara görseller), `KLASÖR/input.png` (yüklenmiş girdi) |
@@ -52,7 +52,7 @@ Maliyet: $0.0003 | LLM çağrısı: 2 | araç çağrısı: 0 | süre: 4.935 sn |
 3. O da yoksa/başarısızsa **`general`**: verifier yok, tüm araçlar. Yanlış verifier'a gitmektense güvenli taraf.
 
 Dev bölmesinin 71 sorusunda (yalnız soru metni + kategori etiketi): kurallar 61 soruyu doğru kategoriye, 10'unu
-`general`'a yönlendirdi, yanlış kategori yok; LLM yedeğiyle (Haiku, tek koşu) 65 doğru, 5 `general`, 1 yanlış
+`general`'a yönlendirdi, yanlış kategori yok; LLM yedeğiyle (tek koşu) 65 doğru, 5 `general`, 1 yanlış
 (bir grafik sorusu `ocr`'a). Kurallar bu sorulara bakılarak yazıldı; yeni sorularda oran daha düşük olacaktır.
 Emin olduğunuzda `--category` ile kendiniz seçin.
 
@@ -80,13 +80,13 @@ Ne zaman hangisi: görseldeki **yazıyı/sayıyı okumak** → `ocr`; fotoğraft
 from agent.ask import ask, InputError
 from common.config import load_config
 
-r = ask("foto.jpg", "How many eggs are in the tray?", config=load_config("configs/haiku.yaml"))
+r = ask("foto.jpg", "How many eggs are in the tray?", config=load_config("configs/claude_small.yaml"))
 print(r.answer, r.route.category, r.result.stopped_by, r.cost_usd)
 d = r.to_dict()          # --json ile aynı yapı
 ```
 
 Verifier'ların LLM çağrıları config'i kendileri okur; CLI dışında farklı bir config kullanırken çağrıyı
-`with common.config.runtime_overrides(None, "configs/haiku.yaml"):` içine alın (CLI bunu kendisi yapar).
+`with common.config.runtime_overrides(None, "configs/claude_small.yaml"):` içine alın (CLI bunu kendisi yapar).
 
 ### Demo
 

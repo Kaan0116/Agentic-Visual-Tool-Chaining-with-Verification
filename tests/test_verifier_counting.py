@@ -134,7 +134,7 @@ def test_trace_check_rejects_answer_contradicting_own_tool_count():
 
 
 def test_trace_contradiction_is_a_note_not_a_reject_by_default():
-    """v5: ajanın kendi araç sayısıyla çelişki ret DEĞİL (Haiku dev: bu retlerin 29/39'u doğru cevabı itti).
+    """v5: ajanın kendi araç sayısıyla çelişki ret DEĞİL (dev: bu retlerin 29/39'u doğru cevabı itti).
     Karar doğrulanamadı kalır, çelişki kanıta yazılır."""
     blank = np.full((200, 200, 3), 255, np.uint8)
     r = verifier().verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])

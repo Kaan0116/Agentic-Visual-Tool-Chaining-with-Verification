@@ -10,13 +10,13 @@ llm:
   max_retries: 5
   max_image_side: 1568
 
-agent:                         # v5 (Claude): docs/SONUCLAR_haiku_dev.md
+agent:                         # v5 (Claude): docs/SONUCLAR_v5.md
   coord_frame: seen            # modelin gördüğü (küçültülmüş) görselin pikseli, kod ölçekler: coord_frames deneyinde
                                # Claude için en iyi kol (C). Küçültülmeyen görsellerde pixel ile aynı
-  change_policy: free          # Haiku dev: strict kapı 15 değişikliği geri aldı, 8'inde planner doğruydu (net -5);
+  change_policy: free          # dev: strict kapı 15 değişikliği geri aldı, 8'inde planner doğruydu (net -5);
                                # verifier 71 sorunun ~50'sinde "doğrulanamadı" diyor
   auto_diagnose: true          # döngüden önce 'diagnose' (ölçülen bozulmalar + önerilen araç çağrıları) planner'a verilir;
-                               # LLM çağrısı yok. Haiku dev (2 tekrar): %61.3 -> %66.9 (h12 temiz tekrar: %65.5)
+                               # LLM çağrısı yok. dev (2 tekrar): %61.3 -> %66.9 (h12 temiz tekrar: %65.5)
   verify_draft_stop: true
   tools_by_category:           # ölçülmüş 18 araç, her kategoride aynı. null = tools/ altındaki HER araç: yeni modül ölçülmeden
                                # planner'a görünür (h11 koşuları bu yüzden geçersiz). Seçmeli, dev'de kazanç göstermeyenler:

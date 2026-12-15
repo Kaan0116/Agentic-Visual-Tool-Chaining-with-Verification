@@ -18,8 +18,8 @@ Görsel + Soru ─► Planner (VLM) ─► Tool Executor ─► Gözlem ─┐
 **v4 (şu anki sürüm):** önce araçsız bir taslak alınır (baseline ile aynı çağrı), planner onu araçlarla kontrol
 eder; taslaktan farklı bir cevap değişiklik kapısından (`agent.change_policy`) geçer. Araç koordinatları
 0–1000 göreli çerçevededir (Qwen3-VL'nin doğal çerçevesi), planner'a kategoriye göre araç seti gösterilir.
-Dev sonuçları ve v4 gerekçeleri: [`docs/SONUCLAR_dev.md`](docs/SONUCLAR_dev.md). Claude/Haiku hattı (v5: bozulma
-teşhisi promptu, `free` kapı, `seen` çerçeve): [`docs/SONUCLAR_haiku_dev.md`](docs/SONUCLAR_haiku_dev.md).
+Dev sonuçları ve v4 gerekçeleri: [`docs/SONUCLAR_dev.md`](docs/SONUCLAR_dev.md). Claude hattı (v5: bozulma
+teşhisi promptu, `free` kapı, `seen` çerçeve): [`docs/SONUCLAR_v5.md`](docs/SONUCLAR_v5.md).
 
 **Kendi görselinle:** `python -m agent.ask foto.jpg "soru"` (kategori otomatik seçilir; benchmark dışı sorular
 `general` = tüm araçlar, verifier'sız). Ayrıntı: [`docs/KULLANIM.md`](docs/KULLANIM.md).
@@ -332,7 +332,7 @@ Soru metnini planner ile **aynı** biçimde vermek için `common.dataset.format_
 - Durma: `verified` (verifier onayı) · `unverifiable` (verifier "doğrulanamadı" dedi; ret değil, cevap kabul) · `planner_stop` (verifier kapalı/yok, ilk cevapta durur) · `max_steps` (son aday döner) · `kept_draft` (kapı taslağı geri getirdi) · `error` (LLM kalıcı hatası).
 - **Taslak** (`agent.draft_first`): döngüden önce araçsız bir bakış (baseline ile aynı çağrı) verifier'a gider. Onaylanırsa `verify_draft_stop=true` iken araçsız durulur; `false` iken planner yine araçla kontrol eder ve onaylı cevabı tekrar söylerse yeniden doğrulanmadan durur.
 - **Değişiklik kapısı** (`agent.change_policy`, yalnızca verifier açıkken ve taslak varken): `strict` taslaktan farklı cevabı ancak verifier onu onaylarsa (ya da taslağı reddettiyse) geçirir; `veto` farklı cevabı geçirir, yalnızca verifier onu açıkça reddederse (ya da onaylı taslaktan onaysız cevaba geçilirse) taslağı geri getirir; `free` kapı yok. Taslak reddedildiyse hiçbir politika onu geri getirmez. Geri alınan cevap `meta.planner_final`'da durur.
-- **Emek yönlendirme** (`agent.effort_routing`, varsayılan kapalı; `agent/confidence.py`): taslağın güveni `meta.confidence`'a yazılır (oy birliği, verifier, second look). Açıkken `high` erken durur, `low` daha derin döngüye girer (istenirse `agent.escalation_model` ile). Haiku dev'de doğruluğu artırmadı, güven etiketi ise ayırt edici.
+- **Emek yönlendirme** (`agent.effort_routing`, varsayılan kapalı; `agent/confidence.py`): taslağın güveni `meta.confidence`'a yazılır (oy birliği, verifier, second look). Açıkken `high` erken durur, `low` daha derin döngüye girer (istenirse `agent.escalation_model` ile). dev'de doğruluğu artırmadı, güven etiketi ise ayırt edici.
 - **Koordinatlar** (`agent.coord_frame`): `norm1000`'de planner 0–1000 göreli koordinat verir; executor araç şemasındaki `frame` işaretlerine göre (`x`/`y`/`len`; `draw.positions` için `shape`'e bağlı) piksele çevirir ve `data["_params_px"]`'e yazar. Araçlar gözlem metnini aynı çerçevede üretir; planner'a verinin çerçevedeki kopyası (`data["view_norm1000"]`) gösterilir, ham pikseller verifier'lar için aynen kalır. Alanlar (`min_area`, `area`) her iki çerçevede de pikseldir. "Kırpılmış görselde orijinal koordinat" düzeltmesi (`_box_frame_fix`) yalnızca `pixel` modunda çalışır.
 - **Araç seti** (`agent.tools_by_category`): planner yalnızca kategorisinin araçlarını görür; izinsiz araç "bilinmeyen araç" hatasıdır.
 - Geçersiz planner çıktısı (bozuk JSON, bilinmeyen araç, hatalı parametre): hata planner'a gösterilip bir kez daha sorulur. Yine geçersizse adım `invalid` sayılır ve döngü devam eder.

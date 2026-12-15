@@ -30,7 +30,7 @@ Yöntem (AID401 planı, Kişi B madde 4):
      Bu adım bağımsız bir sayım DEĞİLDİR: ajanın kendi ölçümüyle cevabı arasındaki çelişkiyi yakalar
      (ör. araç 116 sayıp A=117 gösterirken ajanın C=135 demesi). Kaynağı evidence["source"] ile ayrılır.
      v5: varsayılan olarak RET VERMEZ (verifiers.counting.trace_reject: false); çelişki yalnızca kanıta yazılır
-     (evidence["trace_votes"], "trace_note"). Haiku dev koşularında bu retlerin 29/39'u doğru cevabı reddetti.
+     (evidence["trace_votes"], "trace_note"). dev koşularında bu retlerin 29/39'u doğru cevabı reddetti.
 
   0. (v5) Sayımdan önce görsel fotometrik olarak onarılır (verifiers/restore.py: karanlık görselde seviye
      germe, yoğun tuz-biber gürültüsünde medyan). Yönelim sayımı etkilemediği için teşhis edilmez.
@@ -176,7 +176,7 @@ class CountingVerifier(Verifier):
         # v3: iz tutarlılığı yalnızca RET verir. Onay kapalı: ajanın yanlış ölçümü yanlış cevabını "doğruluyordu"
         # (v2 dev, counting_29: araç 150 -> D=153 onaylandı, gold 177)
         self.trace_accept = bool(vcfg.get("trace_accept", False))
-        # v5: iz tutarlılığı RET de vermez (varsayılan). Haiku dev koşularında (h0-h8) bu retlerin 39'undan 29'u
+        # v5: iz tutarlılığı RET de vermez (varsayılan). dev koşularında (h0-h8) bu retlerin 39'undan 29'u
         # yanlıştı (doğru cevabı reddetti) ve "doğru" 10 rette önerilen şık gold değildi: ajan, doğal fotoğrafta
         # güvenilmez bulduğu araç sayısını bilerek kullanmıyor; verifier onu o sayıya geri itiyordu. Çelişki
         # artık yalnızca kanıta yazılır (evidence["trace_votes"]). Eski davranış: verifiers.counting.trace_reject

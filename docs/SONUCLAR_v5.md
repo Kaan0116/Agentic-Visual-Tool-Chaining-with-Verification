@@ -1,10 +1,10 @@
-# Haiku 5.5 ile dev bölmesi: v5 değişiklikleri ve gerekçeleri
+# v5 sonuçları (dev ve test): değişiklikleri ve gerekçeleri
 
 > **Nihai test sonucu** (164 soru, bir kez değerlendirildi): ajan **%59.5**, baseline **%47.3**, fark **+12.2 puan**.
 > Ayrıntı: [Nihai test değerlendirmesi](#nihai-test-değerlendirmesi). Aşağıdaki dev sayıları ayar yapılan bölmedendir.
 
-Dev bölmesi: 71 soru (OCR 15, Counting 26, Chart 30). Model: `claude-haiku-5-5` (planner, baseline, taslak,
-verifier'ların LLM çağrıları), h0–h2 `effort: low`, h3'ten itibaren `medium`, `--config configs/haiku.yaml` (= `configs/claude.yaml` + Haiku).
+Dev bölmesi: 71 soru (OCR 15, Counting 26, Chart 30). Model: `configs/claude_small.yaml` içindeki `llm.model` (planner, baseline, taslak,
+verifier'ların LLM çağrıları), h0–h2 `effort: low`, h3'ten itibaren `medium`, `--config configs/claude_small.yaml` (`configs/claude.yaml` üzerine kurulu).
 Doğruluk katı kuralla (`eval/normalize.py: answers_match`), judge yok.
 
 **Gürültü:** Claude `temperature`/`seed` kabul etmiyor. Aynı ayarla iki önbelleksiz baseline koşusu 71 sorunun
@@ -12,7 +12,7 @@ Doğruluk katı kuralla (`eval/normalize.py: answers_match`), judge yok.
 (`--cache-salt r2`: ayrı ama kalıcı önbellek) ve ortalama raporlanıyor; tek koşuda ±4 puanlık fark gürültüdür.
 
 ```bash
-H="--config configs/haiku.yaml --split dev"
+H="--config configs/claude_small.yaml --split dev"
 python -m baseline.run_baseline $H --run-id h2_dev_baseline --workers 8
 python -m baseline.run_baseline $H --run-id h2_dev_baseline_r2 --cache-salt r2 --workers 8
 python -m agent.run $H --run-id h2_dev_agent --workers 6
@@ -55,7 +55,7 @@ Chart %53→%70 / %67→%73.
 
 ## Bulgular ve değişiklikler
 
-1. **Strict kapı Haiku'da zararlı.** h0'da kapı 15 cevabı geri aldı: 8'inde planner doğru / taslak yanlış, 3'ünde
+1. **Strict kapı zararlı.** h0'da kapı 15 cevabı geri aldı: 8'inde planner doğru / taslak yanlış, 3'ünde
    tersi (net −5 soru). Verifier 71 sorunun 50'sinde "doğrulanamadı" diyor; kapı fiilen "taslağı koru" demek.
    Örnek: chart_46'da planner ayna grafiği çevirip doğru cevabı (A) buldu, kapı yanlış taslağa (C) döndü.
    → `configs/claude.yaml: change_policy: free`.
@@ -68,7 +68,7 @@ Chart %53→%70 / %67→%73.
 3. **Cevap biçimi.** ocr_27'de planner düşüncesinde 苏州 yazıp cevaba "Suzhou" yazdı; ocr_24'te basılı "1573 kJ"yi
    kcal'e çevirdi. → Planner ve baseline promptlarına: metni özgün yazısıyla, değeri basılı birimiyle ver
    (çevirme, dönüştürme yok). Baseline da aynı kuralı görür (taslak = baseline çağrısı).
-4. **Koordinat çerçevesi.** Haiku 1568 px'e küçültülmüş görseli görüp orijinal pikselde kutu vermek zorundaydı;
+4. **Koordinat çerçevesi.** Model 1568 px'e küçültülmüş görseli görüp orijinal pikselde kutu vermek zorundaydı;
    ocr_10'da (3840x2880) planner "önceki kırpmam ekran koordinatıydı" deyip ikinci kez kırptı. Koordinat deneyinde
    Claude için en iyi kol C idi (gördüğü görselin pikseli, kod ölçekler; `experiments/coord_frames/FINDINGS.md`).
    → Yeni çerçeve `agent.coord_frame: seen` (`tools/_frame.py`): planner gördüğü boyutları görür, executor
@@ -76,7 +76,7 @@ Chart %53→%70 / %67→%73.
 
 5. **Effort.** `medium` baseline'ı değiştirmedi (%54.9 → %54.2, gürültü içinde) ama ajanı +2.8 puan artırdı:
    ek düşünme araç çıktısı üzerinde akıl yürütürken (ölçek okuma, büyüme oranı hesabı) işe yarıyor.
-   Maliyet ajan koşusu başına $0.30 → $0.34. → `configs/haiku.yaml: effort: medium`.
+   Maliyet ajan koşusu başına $0.30 → $0.34. → `configs/claude_small.yaml: effort: medium`.
 
 6. **Analiz araçlarının ek açıklaması.** count_components / find_contours / detect_shapes numaralı kutulu renkli
    görseli çalışma görseli yapıyordu; planner ikinci kez saydığında araç bu çizimi Otsu'yla yeniden eşikleyip
@@ -91,7 +91,7 @@ Chart %53→%70 / %67→%73.
 8. **Verifier'ın katkısı (h7 ablation): sıfır.** Verifier'sız kol %64.1, tam sistem %61.3; ama iki kol arasında
    farklı çıkan 34 item'ın **hepsinde** verifier hem taslağa hem cevaba "doğrulanamadı" demişti: hiçbir kararı
    değiştirmedi. Fark, planner geçmişindeki "verifier: NOT CHECKED" satırının istemi değiştirmesinden doğan
-   örnekleme gürültüsü. Haiku'da verifier cevapların ~%7'sini kontrol edebiliyor (chart onayları 8/8 doğru,
+   örnekleme gürültüsü. Verifier cevapların ~%7'sini kontrol edebiliyor (chart onayları 8/8 doğru,
    counting retleri ~%50 isabetli). Hipotezin "verifier katkısı" kısmı için asıl iş verifier kapsamı.
 9. **Çok örnekli taslak (h7):** 3 bağımsız bakışın çoğunluğu taslak doğruluğunu 36 → 37-38/71 yaptı, ajan %62.0
    (tek taslak %61.3), maliyet +%16. Gürültü içinde; varsayılan kapalı (`agent.draft_samples: 1`). Oylar 71 sorunun
@@ -139,7 +139,7 @@ Chart %53→%70 / %67→%73.
 
 ## Nihai test değerlendirmesi
 
-Commit `153eaa4`, `configs/haiku.yaml`, 164 test sorusu (dev ile kesişim yok). Kurallar sonuçtan önce sabitlendi: iki tekrar,
+Commit `d664fb1`, `configs/claude_small.yaml`, 164 test sorusu (dev ile kesişim yok). Kurallar sonuçtan önce sabitlendi: iki tekrar,
 ikisinin ortalaması, katı eşleşme, sonuca göre ayar ya da yeniden koşu yok. API hatası ve atlanan teşhis: 0.
 
 | kategori | n | baseline (1. / 2.) | ajan (1. / 2.) | baseline ort. | ajan ort. | fark [%95 CI] |
@@ -171,7 +171,7 @@ Maliyet: ajan soru başına ~$0.0050, baseline ~$0.0003 (yaklaşık 15 kat).
 | Promptta dev etiketi yok | ✓ h6'dan itibaren (yukarıya bakın) |
 | temperature 0 / seed | Claude kabul etmiyor; önbellek + 2 tekrar ortalaması |
 | "En az iki adımlı döngü" | Verifier taslağı onaylarsa araçsız durulur (~%6). `verify_draft_stop: false` her cevapta en az bir araç ister |
-| Verifier katkısı ablation ile | ✓ h7: Haiku'da ölçülebilir katkı yok (madde 8) |
+| Verifier katkısı ablation ile | ✓ h7: ölçülebilir katkı yok (madde 8) |
 | VTC-Bench puanlaması LLM judge (varsayılan gpt-4o-mini) | Bizde katı kural; `--judge` ile judge'lı sütun ayrı |
 
 ## Açık kalanlar

@@ -2,7 +2,7 @@
 
 Neden: verifier'lar orijinal görseli okuyordu. Görsel karanlık, tuz-biber gürültülü, 90/180 derece dönük ya
 da aynalanmışsa verifier'ın kendi OCR'ı / grafik çıkarımı / sayımı hiçbir şey bulamıyor ve "doğrulanamadı"
-diyordu (Haiku dev koşularında kararların ~%93'ü). Ajan bu bozulmaları araçlarıyla düzeltip cevap veriyor;
+diyordu (dev koşularında kararların ~%93'ü). Ajan bu bozulmaları araçlarıyla düzeltip cevap veriyor;
 verifier aynı düzeltmeyi KENDİ teşhisiyle yapmalı ki bağımsız okuması anlamlı olsun.
 
 Teşhis yalnızca görselden yapılır: ajanın trace'i, aday cevap ve soru kullanılmaz (bağımsızlık). Adımlar:

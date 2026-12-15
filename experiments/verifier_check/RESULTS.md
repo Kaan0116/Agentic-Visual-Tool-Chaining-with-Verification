@@ -159,9 +159,9 @@ haneli), oranlar için güven aralığı geniş.
 
 ---
 
-# v5 ölçümü: görsel onarımı + isabet düzeltmeleri (2026-12-15, Haiku 5.5, yalnızca dev)
+# v5 ölçümü: görsel onarımı + isabet düzeltmeleri (2026-12-15, yalnızca dev)
 
-Sorun: Haiku dev koşularında verifier kararlarının ~%93'ü "doğrulanamadı" idi. `runs/h6_dev_agent_disp{,_r2}`
+Sorun: dev koşularında verifier kararlarının ~%93'ü "doğrulanamadı" idi. `runs/h6_dev_agent_disp{,_r2}`
 trace'lerindeki 267 "doğrulanamadı" kararının nedenleri:
 
 | Kategori | Neden | Karar sayısı |
@@ -204,7 +204,7 @@ ve sıra ekseni kuralları; counting'de iz-tutarlılığı reddi varsayılan kap
 
 ## Sabit adaylar (gold_check, trace boş)
 
-`python -m experiments.verifier_check.<ocr|chart|counting>_gold_check --config configs/haiku.yaml --split dev --tag <before|after>`
+`python -m experiments.verifier_check.<ocr|chart|counting>_gold_check --config configs/claude_small.yaml --split dev --tag <before|after>`
 
 | Kategori | Aday | Önce: onay / ret / doğrulanamadı | Sonra: onay / ret / doğrulanamadı |
 |---|---|---|---|
@@ -230,7 +230,7 @@ ve sıra ekseni kuralları; counting'de iz-tutarlılığı reddi varsayılan kap
 
 ## Gerçek adaylar (trace_replay: kayıtlı koşulardaki taslak + cevaplar, kendi trace'leriyle)
 
-`python -m experiments.verifier_check.trace_replay runs/h6_dev_agent_disp runs/h6_dev_agent_disp_r2 runs/h3m_dev_agent runs/h3m_dev_agent_r2 --config configs/haiku.yaml --tag after`
+`python -m experiments.verifier_check.trace_replay runs/h6_dev_agent_disp runs/h6_dev_agent_disp_r2 runs/h3m_dev_agent runs/h3m_dev_agent_r2 --config configs/claude_small.yaml --tag after`
 
 "Önce" = trace'e kayıtlı eski karar, "sonra" = aynı aday + aynı trace ile güncel verifier. Doğruluk
 `eval.normalize.answers_match` (katı kural). Aynı item dört koşuda tekrar ettiği için sayılar bağımsız değildir.

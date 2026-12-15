@@ -3,7 +3,7 @@
 Örnekler:
   python -m agent.ask fis.jpg "How much did it cost in total?"
   python -m agent.ask foto.jpg "How many birds are in the picture?" --options "A=12,B=15,C=18"
-  python -m agent.ask grafik.png "What is the value of the red bar?" --category chart --config configs/haiku.yaml
+  python -m agent.ask grafik.png "What is the value of the red bar?" --category chart --config configs/claude_small.yaml
   python -m agent.ask foto.jpg "What color is the car?" --json --save-trace runs/ask_demo
 
 Kategori (--category): ocr | counting | chart verifier'ı (ve config'te varsa araç setini) seçer; general =
@@ -604,7 +604,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--options", default=None, help='çoktan seçmeli şıklar: "A=..,B=..,C=.." (en fazla 4, A-D)')
     ap.add_argument("--category", default=AUTO, choices=CATEGORY_CHOICES,
                     help="auto (varsayılan): sorudan yönlendir; general: verifier yok, tüm araçlar")
-    ap.add_argument("--config", default=None, help="config dosyası (ör. configs/haiku.yaml)")
+    ap.add_argument("--config", default=None, help="config dosyası (ör. configs/claude_small.yaml)")
     ap.add_argument("--max-steps", type=int, default=None, help="planner adım sınırı (config: agent.max_steps)")
     ap.add_argument("--json", action="store_true", help="makine-okur JSON çıktı (stdout); günlükler stderr'e")
     ap.add_argument("--save-trace", default=None, metavar="DIR",

@@ -6,7 +6,7 @@ doğruluğuyla (eval.normalize.answers_match) birlikte döker: kapsam ve isabet 
 Ajan/planner çağrılmaz; yalnızca verifier'ların kendi LLM çağrıları yapılır (bölge, hesap).
 
     python -m experiments.verifier_check.trace_replay runs/h6_dev_agent_disp runs/h6_dev_agent_disp_r2 \
-        --config configs/haiku.yaml [--category ocr] [--tag after]
+        --config configs/claude_small.yaml [--category ocr] [--tag after]
 
 Yalnızca dev bölmesindeki item'lar işlenir (test koşusu verilirse item'lar atlanır).
 """

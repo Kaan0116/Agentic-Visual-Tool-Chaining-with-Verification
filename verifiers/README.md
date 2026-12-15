@@ -40,7 +40,7 @@ Diğer modüller:
 ## Görsel onarımı (`restore.py`, v5)
 
 VTC-Bench görselleri bilerek bozulmuş (karanlık, tuz-biber gürültüsü, 90/180° dönük, aynalı). Verifier'lar
-orijinal görseli okuduğu için kendi OCR'ları / grafik çıkarımları hiçbir şey bulamıyor, Haiku dev koşularında
+orijinal görseli okuduğu için kendi OCR'ları / grafik çıkarımları hiçbir şey bulamıyor, dev koşularında
 kararların ~%93'ü "doğrulanamadı" oluyordu. `restore(image)` bozulmayı **yalnızca görselden** teşhis eder
 (trace, soru ve aday cevap kullanılmaz: bağımsızlık korunur) ve geri alır:
 
@@ -206,7 +206,7 @@ kullanılmaz, yalnızca `evidence["agent_tool_counts"]` içinde kaydedilir.
 Şıksız sorularda (`counting_69`) aynı kural ajanın sayısına uygulanır; ret önerisi CV medyanıdır.
 
 **v5:** sayım, fotometrik olarak onarılmış görselde yapılır (karanlık görselde Otsu anlamsız). **İz tutarlılığı
-artık ret vermez** (varsayılan `trace_reject: false`): Haiku dev koşularında (h0–h8) bu retlerin 39'undan 29'u
+artık ret vermez** (varsayılan `trace_reject: false`): dev koşularında (h0–h8) bu retlerin 39'undan 29'u
 doğru cevabı reddetti, "doğru" 10 rette de önerilen şık gold değildi. Çelişki kanıta yazılır
 (`evidence["trace_votes"]`, `trace_note`), karar "doğrulanamadı" kalır.
 
