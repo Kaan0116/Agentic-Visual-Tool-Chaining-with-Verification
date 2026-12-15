@@ -1,7 +1,7 @@
 # v5 sonuçları (dev ve test): değişiklikleri ve gerekçeleri
 
 > **Nihai test sonucu** (164 soru, bir kez değerlendirildi): VTC-Bench yöntemiyle (LLM judge) ajan
-> **%63.1**, baseline **%50.0**, fark **+13.1 puan**. Yalnız katı eşleşmeyle: %59.5 / %47.3, +12.2 puan.
+> **%61.9**, baseline **%48.8**, fark **+13.1 puan**. Yalnız katı eşleşmeyle: %59.5 / %47.3, +12.2 puan.
 > Ayrıntı: [Nihai test değerlendirmesi](#nihai-test-değerlendirmesi). Aşağıdaki dev sayıları ayar yapılan bölmedendir.
 
 Dev bölmesi: 71 soru (OCR 15, Counting 26, Chart 30). Model: `configs/claude_small.yaml` içindeki `llm.model` (planner, baseline, taslak,
@@ -18,7 +18,7 @@ python -m baseline.run_baseline $H --run-id h2_dev_baseline --workers 8
 python -m baseline.run_baseline $H --run-id h2_dev_baseline_r2 --cache-salt r2 --workers 8
 python -m agent.run $H --run-id h2_dev_agent --workers 6
 python -m agent.run $H --run-id h2_dev_agent_r2 --cache-salt r2 --workers 6
-python -m eval.run_eval runs/h2_dev_agent --compare runs/h2_dev_baseline --judge --judge-provider anthropic --judge-model claude-opus-5-5
+python -m eval.run_eval runs/h2_dev_agent --compare runs/h2_dev_baseline --judge --judge-provider anthropic --judge-model claude-sonnet-5-5
 ```
 
 Bir ajan koşusu (71 soru) ~$0.30 ve 6 paralel işle ~8 dk; baseline ~$0.02.
@@ -154,19 +154,19 @@ CI: soru bazında eşli bootstrap (iki tekrarın farkının ortalaması). McNema
 Maliyet: ajan soru başına ~$0.0050, baseline ~$0.0003 (yaklaşık 15 kat).
 
 **VTC-Bench yöntemiyle (LLM judge) — ana sonuç.** Aynı kayıtlı cevaplar; ajan ve baseline yeniden koşulmadı. Önce katı
-kural, kural "yanlış" derse judge (yalnız yanlıştan doğruya çevirebilir). Katı sonuç görüldükten sonra eklendi; judge modeli
-kararlar görülmeden, değerlendirilen modelden farklı seçildi (`eval.judge.model`).
+kural, kural "yanlış" derse judge (yalnız yanlıştan doğruya çevirebilir). Judge: `claude-sonnet-5-5` (`eval.judge.model`),
+değerlendirilen modelden farklı. Judge, katı sonuç görüldükten sonra eklendi.
 
 | kategori | n | baseline (1. / 2.) | ajan (1. / 2.) | baseline ort. | ajan ort. | fark [%95 CI] |
 |---|---|---|---|---|---|---|
-| ocr | 35 | 13 / 10 | 19 / 19 | %32.9 | %54.3 | +21.4 [+10.0, +34.3] |
+| ocr | 35 | 11 / 8 | 17 / 17 | %27.1 | %48.6 | +21.4 [+10.0, +34.3] |
 | counting | 59 | 27 / 33 | 36 / 37 | %50.8 | %61.9 | +11.0 [+2.5, +19.5] |
 | chart | 70 | 42 / 39 | 46 / 50 | %57.9 | %68.6 | +10.7 [+2.9, +18.6] |
-| **hepsi** | 164 | 82 / 82 | 101 / 106 | **%50.0** | **%63.1** | **+13.1 [+7.9, +18.3]** |
+| **hepsi** | 164 | 80 / 80 | 99 / 104 | **%48.8** | **%61.9** | **+13.1 [+7.9, +18.3]** |
 
-Judge 104 cevaba baktı, 21'ini doğru saydı (hepsi OCR, 6 soru): "WC-29-56" = "WC2956" gibi. Tartışmalı iki soru: "Hunan" =
-"湖南" ve "Nikolaikirche Univ." = "Nikolaikirche"; ikisi de ajan ve baseline'da iki tekrarda aynı, farkı etkilemez.
-İkinci bir judge modeli (değerlendirilen model) %62.5 / %49.4 ve aynı farkı (+13.1) verdi.
+Judge 104 cevaba baktı, 13'ünü doğru saydı (hepsi OCR, 4 soru): "WC-29-56" = "WC2956" gibi. Tartışmalı olan "Hunan" =
+"湖南"; ajan ve baseline'da iki tekrarda aynı, farkı etkilemez. Judge seçimi mutlak sayıyı 1-2 puan oynatır, farkı değiştirmez:
+`claude-opus-5-5` ile %63.1 / %50.0, değerlendirilen modelin kendisiyle %62.5 / %49.4; fark üçünde de +13.1.
 Dev, aynı judge: ajan 48 / 49 (%68.3), baseline 36 / 36 (%50.7), +17.6 puan.
 
 Aşağıdaki maddeler katı eşleşme sayılarıyladır.
