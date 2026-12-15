@@ -1,5 +1,8 @@
 # Haiku 5.5 ile dev bölmesi: v5 değişiklikleri ve gerekçeleri
 
+> **Nihai test sonucu** (164 soru, bir kez değerlendirildi): ajan **%59.5**, baseline **%47.3**, fark **+12.2 puan**.
+> Ayrıntı: [Nihai test değerlendirmesi](#nihai-test-değerlendirmesi). Aşağıdaki dev sayıları ayar yapılan bölmedendir.
+
 Dev bölmesi: 71 soru (OCR 15, Counting 26, Chart 30). Model: `claude-haiku-5-5` (planner, baseline, taslak,
 verifier'ların LLM çağrıları), h0–h2 `effort: low`, h3'ten itibaren `medium`, `--config configs/haiku.yaml` (= `configs/claude.yaml` + Haiku).
 Doğruluk katı kuralla (`eval/normalize.py: answers_match`), judge yok.
@@ -118,7 +121,7 @@ Chart %53→%70 / %67→%73.
 15. **Ölçüm notları.** h11 kolları GEÇERSİZ sayıldı: `tools_by_category: null` olduğu için planner o sırada yazılmakta olan
     araç modüllerini gördü. h9 koşuları sırasında verifier kodu değişiyordu; h12 bu yüzden donmuş kopyalardan koşuldu.
     h12 kolları ortak LLM önbelleğini paylaşır: aynı istemler h9 ile aynı cevabı verir, yani h12 bağımsız yeni bir
-    örneklem değildir. Tüm ayarlar aynı 71 dev sorusunda seçildi; test bölümü çalıştırılmadı.
+    örneklem değildir. Tüm ayarlar aynı 71 dev sorusunda seçildi (test sonucu: aşağıda).
 
 16. **Ölçüm araçları (h13): kazanç yok.** `read_chart` iki koşuda 25 soruda kullanıldı: 16 doğru, aynı sorular araçsız
     18 doğru. `count_objects` 16 soruda: 11 doğru, araçsız 10. `count_objects` 26 dev sayım görselinin 24'ünde kendini
@@ -134,13 +137,36 @@ Chart %53→%70 / %67→%73.
     Artık uyarı loglanır ve `meta.auto_diagnose_error`'a yazılır. Teşhisin hiç atlanmadığı son koşu (h14, güncel
     varsayılan): 47 / 48, aynı doğruluk.
 
+## Nihai test değerlendirmesi
+
+Commit `153eaa4`, `configs/haiku.yaml`, 164 test sorusu (dev ile kesişim yok). Kurallar sonuçtan önce sabitlendi: iki tekrar,
+ikisinin ortalaması, katı eşleşme, sonuca göre ayar ya da yeniden koşu yok. API hatası ve atlanan teşhis: 0.
+
+| kategori | n | baseline (1. / 2.) | ajan (1. / 2.) | baseline ort. | ajan ort. | fark [%95 CI] |
+|---|---|---|---|---|---|---|
+| ocr | 35 | 8 / 6 | 13 / 13 | %20.0 | %37.1 | +17.1 [+7.1, +28.6] |
+| counting | 59 | 27 / 33 | 36 / 37 | %50.8 | %61.9 | +11.0 [+2.5, +19.5] |
+| chart | 70 | 42 / 39 | 46 / 50 | %57.9 | %68.6 | +10.7 [+2.9, +18.6] |
+| **hepsi** | 164 | 77 / 78 | 95 / 100 | **%47.3** | **%59.5** | **+12.2 [+7.3, +17.4]** |
+
+CI: soru bazında eşli bootstrap (iki tekrarın farkının ortalaması). McNemar, tekrar başına: p=0.002 ve p<0.001.
+Maliyet: ajan soru başına ~$0.0050, baseline ~$0.0003 (yaklaşık 15 kat).
+
+- **Dev'den düşük:** ajan %66.9 -> %59.5, fark +16.2 -> +12.2 puan. Ayarlar dev'de seçildiği için beklenen yönde;
+  baseline da testte daha düşük (%50.7 -> %47.3).
+- **Verifier kazancın kaynağı değil:** koşu başına cevapların yalnız 7-9'u `verified` ile bitti. 20 kararın 15'i doğru;
+  5 yanlışın hepsi katı eşleşmede yanlış sayılan OCR onayı. Dev'deki 14/1 isabet testte tutmadı.
+- **Güven etiketi:** varsayılan ayarda (tek taslak) `high` yalnız 12 cevapta çıktı, 9'u doğru. Dev'deki 38/41, oylama +
+  yönlendirme açıkken ölçüldü ve testte denenmedi; dev dışında doğrulanmış sayılmaz.
+- Test bölmesi artık görüldü: bundan sonra ona bakarak ayar yapılırsa bu sayı tarafsız olmaktan çıkar.
+
 ## Gereksinim denetimi (proje planı + VTC-Bench)
 
 | Şart | Durum |
 |---|---|
 | Gold cevap planner/verifier'a gitmez | ✓ (`answer=""`) |
 | Referans araç zinciri yalnız tanı için (VTC-Bench README) | ✓ planner görmüyordu; verifier'a giden `meta`'dan da çıkarıldı (test) |
-| Test bölmesine dokunulmaz; ayar dev'de | ✓ bu çalışmada test koşusu yok |
+| Test bölmesine dokunulmaz; ayar dev'de | ✓ tüm ayarlar dev'de; test, ayarlar dondurulduktan sonra bir kez değerlendirildi |
 | Baseline: aynı soru, model, sarmalayıcı, effort, cevap kuralı | ✓ taslak = baseline çağrısı |
 | Promptta dev etiketi yok | ✓ h6'dan itibaren (yukarıya bakın) |
 | temperature 0 / seed | Claude kabul etmiyor; önbellek + 2 tekrar ortalaması |
