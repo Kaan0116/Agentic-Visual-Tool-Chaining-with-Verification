@@ -15,6 +15,10 @@ agent:                         # v3 davranışı (Claude piksel çerçevesinde i
   change_policy: strict
   verify_draft_stop: true
   tools_by_category: null      # 15 aracın hepsi
+  planner_max_tokens: null     # Claude'da düşünme token'ları max_tokens'a dahil: sınır koyma (llm.max_tokens)
+
+baseline:
+  max_tokens: null             # aynı neden; kesik cevap için kısa ikinci çağrı (fallback) yine açık
 
 verifiers:
   text_model: null             # verifier'ların metin çağrıları da planner modeliyle

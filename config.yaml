@@ -89,7 +89,7 @@ agent:
                                # crop'tan sonra orijinal koordinatlarla ocr çağrısı)
   show_step_budget: false      # true: ara adımlarda "Step i of N". false: yalnız "Step i" -> farklı N'li ablation
                                # koşuları son adıma kadar aynı prompt'u görür, LLM önbelleği paylaşılır
-  planner_max_tokens: null     # null = llm.max_tokens
+  planner_max_tokens: 1024     # planner JSON'u için yeterli; kesik/uzun gerekçeler geçersiz çıktıya dönüyordu. null = llm.max_tokens
   runs_dir: runs
 
 # Verifier'lar (Kişi C). Ayrıntılar: verifiers/ocr.py, verifiers/chart.py
@@ -123,7 +123,10 @@ verifiers:
 baseline:
   reasoning: true              # ajan planner'ı her adımda kısa bir "thought" yazıyor; baseline da cevaptan önce
                                # kısa bir gerekçe yazsın (false: yalnızca cevap). İkisi de aynı "effort" ile çalışır.
-  max_tokens: null             # null = llm.max_tokens
+  max_tokens: 768              # gerekçe + cevap için yeterli. null = llm.max_tokens (4000). Test bölmesinde model
+                               # şıklar arasında tartışıp 4000 token'a kadar yazıyordu: JSON kesiliyor, cevap okunamıyordu
+  fallback: true               # cevap okunamazsa kısa ikinci çağrı (yalnızca final cevap); taslak da aynı fonksiyonu kullanır
+  fallback_max_tokens: 32
 
 # Değerlendirme (eval/). --judge ile: kuralın yanlış dediği cevaplar LLM judge'a da sorulur (eval/judge.py,
 # VTC-Bench'in yöntemi). Judge görseli görmez; kararları runs/<koşu>/judge_<model>.jsonl'da saklanır.
