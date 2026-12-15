@@ -14,6 +14,7 @@ import cv2
 import gradio as gr
 import numpy as np
 
+from agent.ask import AUTO, GENERAL, InputError, normalize_image, route_by_rules, route_category
 from agent.loop import Agent
 from common.config import load_config
 from common.dataset import format_question, load_items
@@ -21,7 +22,8 @@ from common.images import load_image
 from common.llm import LLM
 from common.types import Item
 
-CATEGORIES = ["ocr", "counting", "chart"]
+# auto: sorudan yönlendir (agent.ask.route_category); general: verifier yok, tüm araçlar
+CATEGORIES = [AUTO, "ocr", "counting", "chart", GENERAL]
 
 
 # ------------------------------------------------------------------ baseline
@@ -87,10 +89,23 @@ def make_runner(agent: Agent):
         if image is None or not (question or "").strip():
             yield "Görsel ve soru gerekli.", [], "", "", ""
             return
-        bgr = cv2.cvtColor(image, cv2.COLOR_RGB2BGR) if image.ndim == 3 else image
-        opts = parse_options(options_text)
-        item = Item(id=f"demo_{int(time.time() * 1000)}", image_path="", question=question.strip(),
-                    answer="", category=category, meta={"options": opts} if opts else {})
+        try:  # Gradio RGB(A)/gri verir -> BGR uint8, 3 kanal (alfa beyaza, 16-bit 8-bit'e, dev görsel küçültülür)
+            if image.ndim == 3 and image.shape[2] == 4:
+                image = cv2.cvtColor(image, cv2.COLOR_RGBA2BGRA)
+            elif image.ndim == 3 and image.shape[2] == 3:
+                image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+            bgr = normalize_image(image)
+            opts = parse_options(options_text)
+            q = question.strip()
+            # auto: kurallar; belirsizse ajanın LLM'iyle tek metin çağrısı. Diğerleri: kullanıcının seçimi
+            need_llm = (category or AUTO) == AUTO and route_by_rules(q) is None
+            route = route_category(q, opts, category or AUTO, agent.llm if need_llm else None)
+        except InputError as e:
+            yield f"**HATA:** {e}", [], "", "", ""
+            return
+        item = Item(id=f"demo_{int(time.time() * 1000)}", image_path="", question=q,
+                    answer="", category=route.category, meta={"options": opts} if opts else {})
+        use_verifier = bool(use_verifier and route.category != GENERAL)  # general: verifier yok
 
         pool = cf.ThreadPoolExecutor(max_workers=1)
         fut = pool.submit(baseline_answer, item, bgr, agent.llm) if with_baseline else None
@@ -106,7 +121,7 @@ def make_runner(agent: Agent):
                 else:
                     r = ev.result
                     final = r.final_answer
-                    stats = (f"durma: **{r.stopped_by}** · adım: {len(r.steps)} · LLM çağrısı: {r.n_calls} · "
+                    stats = (f"kategori: **{route.label()}** · durma: **{r.stopped_by}** · adım: {len(r.steps)} · LLM çağrısı: {r.n_calls} · "
                              f"maliyet: ${r.cost_usd:.4f} · süre: {r.meta.get('elapsed_s')} sn")
             if fut:
                 try:
@@ -150,7 +165,7 @@ def build_app(config: dict) -> gr.Blocks:
                 options = gr.Textbox(label="Şıklar (opsiyonel, her satıra 'A: ...')", lines=4)
                 gold = gr.Markdown()
                 with gr.Row():
-                    category = gr.Dropdown(CATEGORIES, value="ocr", label="Kategori")
+                    category = gr.Dropdown(CATEGORIES, value=AUTO, label="Kategori (auto: sorudan seç)")
                     max_steps = gr.Slider(1, 12, value=agent.default_max_steps, step=1, label="max_steps")
                 with gr.Row():
                     use_verifier = gr.Checkbox(value=True, label="Verifier açık")

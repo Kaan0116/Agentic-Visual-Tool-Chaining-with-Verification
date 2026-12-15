@@ -21,6 +21,9 @@ eder; taslaktan farklı bir cevap değişiklik kapısından (`agent.change_polic
 Dev sonuçları ve v4 gerekçeleri: [`docs/SONUCLAR_dev.md`](docs/SONUCLAR_dev.md). Claude/Haiku hattı (v5: bozulma
 teşhisi promptu, `free` kapı, `seen` çerçeve): [`docs/SONUCLAR_haiku_dev.md`](docs/SONUCLAR_haiku_dev.md).
 
+**Kendi görselinle:** `python -m agent.ask foto.jpg "soru"` (kategori otomatik seçilir; benchmark dışı sorular
+`general` = tüm araçlar, verifier'sız). Ayrıntı: [`docs/KULLANIM.md`](docs/KULLANIM.md).
+
 ## Kurulum
 
 ```bash
