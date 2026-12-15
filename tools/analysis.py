@@ -1,6 +1,9 @@
 """Sayma ve ölçme araçları: count_components, find_contours, detect_shapes.
 
 Hepsi sayıyı/ölçüleri Observation.data'ya, işaretlenmiş görseli (annotate=True) Observation.image'a koyar.
+İşaretlenmiş görsel YALNIZCA GÖSTERİM içindir (data["_display_only"]): döngü onu planner'a gösterir ama çalışma
+görselini değiştirmez. Önceden ek açıklamalı renkli görsel çalışma görseli oluyordu; ikinci bir count_components
+onu Otsu'yla yeniden eşikleyip anlamsız sayılar veriyordu (counting_37: maske 21 blob, ek açıklamadan 1-2).
 """
 from __future__ import annotations
 
@@ -84,7 +87,7 @@ class CountComponents(Tool):
             "split_touching": boolean("separate touching objects (watershed)", False),
             "split_level": num("watershed: core size as a fraction of each blob's max thickness; "
                                "higher = splits more", 0.1, 0.95, 0.6),
-            "annotate": boolean("return an image with numbered boxes (becomes the working image)", True),
+            "annotate": boolean("return an image with numbered boxes (shown to you; the working image stays the input mask)", True),
         },
     }
 
@@ -114,11 +117,16 @@ class CountComponents(Tool):
         filt += f"; ignored {large} larger than {max_area} px" if large else ""
         text = (f"{len(kept)} components ({area_summary(areas)}){filt}"
                 f"{' [touching objects split]' if split_touching else ''}.")
-        if areas and max(areas) > 4 * float(np.median(areas)) and not split_touching:
-            text += " Some blobs are >4x the median area (merged objects?); consider split_touching=true or erode."
+        total_area = int(sum(areas))
+        text = text[:-1] + f"; total white area {total_area} px."
+        if areas and max(areas) > 4 * float(np.median(areas)):
+            text += (" Some blobs are >4x the median area (merged objects?); "
+                     + ("" if split_touching else "consider split_touching=true or erode, or ")
+                     + "estimate count = total white area / area of ONE object (from a blob that is clearly a "
+                       "single object).")
         text += _note(note)
         data = {"count": len(kept), "min_area": int(min_area), "ignored_small": small, "ignored_large": large,
-                "median_area": float(np.median(areas)) if areas else 0.0,
+                "median_area": float(np.median(areas)) if areas else 0.0, "total_area": total_area,
                 "objects": [{"bbox": bbox_of(*s[:4]), "area": s[4], "center": [round(s[5]), round(s[6])]}
                             for s in kept[:MAX_LISTED]]}
         out = None
@@ -129,6 +137,8 @@ class CountComponents(Tool):
                 cv2.rectangle(out, (s[0], s[1]), (s[0] + s[2], s[1] + s[3]), COLORS["red"], t)
                 if len(kept) <= MAX_LISTED:
                     put_label(out, str(i), (s[0], s[1] - 2), COLORS["red"])
+        if out is not None:
+            data["_display_only"] = True
         return Observation(text=text, image=out, data=data)
 
 
@@ -150,7 +160,7 @@ class FindContours(Tool):
                             integer=True),
             "approx_epsilon": num("polygon approximation tolerance as a fraction of the perimeter "
                                   "(0 = off, 0.02 typical)", 0, 0.2, 0),
-            "annotate": boolean("return an image with the contours drawn (becomes the working image)", True),
+            "annotate": boolean("return an image with the contours drawn (shown to you; the working image stays the input mask)", True),
         },
     }
 
@@ -206,6 +216,8 @@ class FindContours(Tool):
         objects = [{k: v for k, v in d.items() if k != "_c"} for d in items[:MAX_LISTED]]
         data = {"count": len(items), "min_area": int(min_area), "ignored_small": small, "ignored_large": large,
                 "total_area": round(total if items else 0.0, 1), "objects": objects}
+        if out is not None:
+            data["_display_only"] = True
         return Observation(text=text, image=out, data=data)
 
 
@@ -235,7 +247,7 @@ class DetectShapes(Tool):
             "max_gap": num("line: max gap in px to join collinear pieces", 0, 500, 5, integer=True, frame="len"),
             "orientation": enum("line: keep only this direction (5 degree tolerance)",
                                 ["any", "horizontal", "vertical"], "any"),
-            "annotate": boolean("return an image with the shapes drawn (becomes the working image)", True),
+            "annotate": boolean("return an image with the shapes drawn (shown to you; the working image stays the input image)", True),
         },
         "required": ["shape"],
     }
@@ -264,7 +276,8 @@ class DetectShapes(Tool):
             rtxt = f", radius {flen(min(radii))}-{flen(max(radii))}{len_unit()}" if radii else ""
             return Observation(text=f"{len(found)} circles{rtxt} (min_dist={flen(md)}{len_unit()}, "
                                     f"sensitivity={sensitivity:g}).",
-                               image=out, data={"count": len(found), "circles": found[:MAX_LISTED]})
+                               image=out, data={"count": len(found), "circles": found[:MAX_LISTED],
+                                                "_display_only": out is not None})
         # line
         # Zaten bir kenar haritası mı (seyrek beyaz çizgiler)? Beyaz arka planlı siyah-beyaz bir çizim de
         # 0/255'tir ama kenar haritası değildir: Hough'a doğrudan verilirse yüzlerce sahte çizgi bulur.
@@ -291,4 +304,4 @@ class DetectShapes(Tool):
         longest = f", longest {flen(found[0]['length'])}{len_unit()}" if found else ""
         return Observation(text=f"{len(found)}{desc} line segments (min_length={flen(ml)}{len_unit()}{longest}).",
                            image=out,
-                           data={"count": len(found), "lines": found[:100]})
+                           data={"count": len(found), "lines": found[:100], "_display_only": out is not None})

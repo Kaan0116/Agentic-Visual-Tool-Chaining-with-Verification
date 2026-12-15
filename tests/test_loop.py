@@ -256,3 +256,41 @@ def test_rejected_draft_allows_change_and_empty_run_falls_back_to_draft(tmp_path
     agent2, _ = _agent(tmp_path / "c", [DRAFT] + ["garbage"] * 12, None, draft_first=True)
     r2 = agent2.run(make_item(tmp_path / "c"), max_steps=2)
     assert r2.final_answer == "7" and r2.meta["final_from"] in ("draft", "draft_fallback")
+
+
+def test_draft_samples_majority_vote_and_votes_shown(tmp_path):
+    """draft_samples=3: çoğunluk cevabı taslak olur; ayrışan oylar planner'a gösterilir."""
+    six = json.dumps({"thought": "six", "answer": "6"})
+    agent, resp = _agent(tmp_path, [six, DRAFT, DRAFT, CALL_COUNT, {"action": "answer", "answer": "7"}], None,
+                         draft_first=True, draft_samples=3)
+    agent._sample_llms = {1: agent.llm, 2: agent.llm}  # mock: aynı sıralı cevaplayıcı
+    r = agent.run(make_item(tmp_path))
+    d = r.steps[0]
+    assert d.tool == "draft" and d.params["answer"] == "7" and d.params["votes"] == {"6": 1, "7": 2}
+    assert r.meta["draft"] == "7" and r.n_calls == 5
+    assert "independent direct looks DISAGREE: '7' x2, '6' x1" in resp.prompts[3][1]
+
+
+def test_draft_samples_use_separate_cache_salts(tmp_path):
+    agent, _ = _agent(tmp_path, [DRAFT], None, draft_first=True, draft_samples=2)
+    agent.config = {**agent.config, "llm": {"provider": "mock", "model": "mock", "cache_salt": "r2"}}
+    s1 = agent._sample_llm(1)
+    assert agent._sample_llm(0) is agent.llm and s1.cfg["cache_salt"] == "r2draft1" and agent._sample_llm(1) is s1
+
+
+def test_gold_and_reference_toolchain_hidden_from_verifier(tmp_path):
+    seen = {}
+
+    class Spy:
+        category = "counting"
+
+        def verify(self, item, image, candidate, trace):
+            from common.types import VerifyResult
+            seen["answer"], seen["meta"] = item.answer, dict(item.meta)
+            return VerifyResult(ok=True, reason="ok")
+
+    agent, _ = _agent(tmp_path, [CALL_COUNT, {"action": "answer", "answer": "7"}], Spy())
+    it = make_item(tmp_path)
+    it.meta["gt_toolchain"] = ["Crop", "Flip"]
+    agent.run(it)
+    assert seen["answer"] == "" and "gt_toolchain" not in seen["meta"]

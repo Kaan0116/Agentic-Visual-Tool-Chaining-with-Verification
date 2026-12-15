@@ -129,6 +129,13 @@ class Planner:
         for s in steps:
             if s.tool == "draft":
                 line = f"[0] DRAFT ANSWER (direct look, no tools): {s.params.get('answer', '')!r}"
+                votes = s.params.get("votes")
+                if votes and len(votes) > 1:
+                    line += ("\n    independent direct looks DISAGREE: "
+                             + ", ".join(f"{a!r} x{n}" for a, n in sorted(votes.items(), key=lambda kv: -kv[1]))
+                             + " - check carefully with tools")
+                elif votes:
+                    line += f"\n    all {sum(votes.values())} independent direct looks agree"
                 if s.verifier is not None:
                     v = s.verifier
                     line += "\n    verifier: " + _verdict(v)
@@ -147,14 +154,17 @@ class Planner:
                 line = (f"[{s.idx + 1}] thought: {s.thought}\n    action: {s.tool}"
                         f"({json.dumps(s.params, ensure_ascii=False)})\n"
                         f"    observation: {_truncate(s.observation_text, self.max_obs_chars)}")
-                if s.image_path or s.data.get("_produced_image"):
+                if s.data.get("_display_only") and (s.image_path or s.data.get("_image_shape")):
+                    line += "\n    (this step produced an annotated view only; the working image is unchanged)"
+                elif s.image_path or s.data.get("_produced_image"):
                     line += "\n    (this step produced a new working image)"
             out.append(line)
         return "\n".join(out)
 
     def build_prompt(self, item: Item, original: np.ndarray, working: Optional[np.ndarray],
                      steps: Sequence[Step], tool_specs: Sequence[dict], feedback: Sequence[str],
-                     step_no: int, max_steps: int, final_step: bool) -> str:
+                     step_no: int, max_steps: int, final_step: bool,
+                     display: Optional[np.ndarray] = None) -> str:
         def size(img: np.ndarray) -> str:
             h, w = img.shape[:2]
             if self.coord_frame == _frame.SEEN:
@@ -164,7 +174,12 @@ class Planner:
             return f"size {w}x{h} px"
 
         images = f"Image 1 = ORIGINAL image, {size(original)}."
-        if working is not None:
+        if display is not None:
+            target = (f"the current working image ({size(working)}, the input of that tool)" if working is not None
+                      else "the original image")
+            images += (f"\nImage 2 = ANNOTATED result of the last analysis tool, for viewing only, {size(display)}. "
+                       f"Tools still run on {target}, not on this annotation.")
+        elif working is not None:
             images += f"\nImage 2 = current WORKING image (tools run on it by default), {size(working)}."
         else:
             images += "\nNo working image yet: tools run on the original image."
@@ -186,11 +201,13 @@ class Planner:
     def decide(self, item: Item, original: np.ndarray, working: Optional[np.ndarray],
                steps: Sequence[Step], tool_specs: Sequence[dict], validate: ValidateFn,
                feedback: Sequence[str] = (), step_no: int = 1, max_steps: int = 1,
-               final_step: bool = False) -> Decision:
-        """LLMError yukarı fırlatılır (loop yakalar)."""
+               final_step: bool = False, display: Optional[np.ndarray] = None) -> Decision:
+        """LLMError yukarı fırlatılır (loop yakalar). display: son analiz aracının ek açıklamalı görseli
+        (yalnız gösterim); verilirse Image 2 odur, araçlar yine `working` (yoksa orijinal) üzerinde çalışır."""
         base_prompt = self.build_prompt(item, original, working, steps, tool_specs, feedback,
-                                        step_no, max_steps, final_step)
-        images = [original] + ([working] if working is not None else [])
+                                        step_no, max_steps, final_step, display=display)
+        second = display if display is not None else working
+        images = [original] + ([second] if second is not None else [])
         tool_names = {t["name"] for t in tool_specs}
         prompt, d = base_prompt, Decision()
         for attempt in (1, 2):

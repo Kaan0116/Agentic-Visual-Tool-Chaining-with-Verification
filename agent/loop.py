@@ -52,7 +52,7 @@ import numpy as np
 from agent.executor import ToolExecutor
 from agent.planner import Planner
 from agent.trace import TraceWriter, new_run_id
-from common.config import load_config
+from common.config import deep_merge, load_config
 from common.images import load_image
 from common.llm import LLM, LLMError, track_usage
 from common.types import Item, Result, Step, Verifier, VerifyResult
@@ -149,6 +149,12 @@ class Agent:
         self.draft_first = bool(acfg.get("draft_first", False))  # config.yaml'da açık
         self.change_policy = normalize_policy(acfg.get("change_policy", "strict"))
         self.verify_draft_stop = bool(acfg.get("verify_draft_stop", True))
+        # >1: taslak için bağımsız araçsız bakış sayısı; çoğunluk cevabı taslak olur (örnek 0 = baseline çağrısı)
+        self.draft_samples = max(1, int(acfg.get("draft_samples", 1) or 1))
+        # True: analiz araçlarının (count_components, find_contours, detect_shapes) ek açıklamalı görseli yalnız
+        # gösterilir, çalışma görseli olmaz. False: eski davranış (ek açıklama çalışma görseli olur)
+        self.annotations_display_only = bool(acfg.get("annotations_display_only", True))
+        self._sample_llms: dict[int, LLM] = {}
         tbc = acfg.get("tools_by_category") or None
         self.tools_by_category: Optional[dict] = dict(tbc) if tbc else None
         if self.tools_by_category:
@@ -177,20 +183,56 @@ class Agent:
                 result = ev.result
         return result
 
+    def _sample_llm(self, k: int) -> LLM:
+        """k. taslak örneği için ayrı önbellek tuzlu LLM (aynı istem önbellekten aynı cevabı döndürmesin)."""
+        if k == 0:
+            return self.llm
+        if k not in self._sample_llms:
+            salt = (self.config.get("llm") or {}).get("cache_salt")
+            cfg = deep_merge(self.config, {"llm": {"cache_salt": f"{salt or ''}draft{k}"}})
+            self._sample_llms[k] = LLM(cfg)
+        return self._sample_llms[k]
+
     def _draft(self, hidden: Item, original: np.ndarray, steps: list) -> Iterator[AgentEvent]:
-        """Araçsız ilk bakış (baseline ile aynı çağrı). Taslak cevabı döndürür (generator return), yoksa None."""
+        """Araçsız ilk bakış (baseline ile aynı çağrı). Taslak cevabı döndürür (generator return), yoksa None.
+        draft_samples > 1: bağımsız bakışların çoğunluk cevabı (beraberlikte ilk örnek); oylar planner'a gösterilir."""
         from agent.planner import normalize_answer_format
         from baseline.baseline import answer_full
-        try:
-            ans, thought, _ = answer_full(hidden, image=original, llm=self.llm, config=self.config)
-        except LLMError as e:
-            log.warning("taslak alınamadı (%s): %s", hidden.id, e)
+        from eval.normalize import normalize_answer
+        options = (hidden.meta or {}).get("options")
+        samples: list[tuple[Optional[str], str, str, str]] = []  # (geçerli cevap, gerekçe, ham cevap, hata)
+        for k in range(self.draft_samples):
+            try:
+                ans, thought, _ = answer_full(hidden, image=original, llm=self._sample_llm(k), config=self.config)
+            except LLMError as e:
+                log.warning("taslak alınamadı (%s, örnek %d): %s", hidden.id, k, e)
+                continue
+            fixed, err = normalize_answer_format(ans, options)
+            samples.append((fixed if not err else None, thought, ans, err))
+        if not samples:
             return None
-        fixed, err = normalize_answer_format(ans, (hidden.meta or {}).get("options"))
-        draft = fixed if not err else None
-        step = Step(-1, thought, "draft", {"answer": ans if draft is None else draft},
-                    "direct look at the image, no tools" + ("" if draft else f"; unusable draft: {err}"),
-                    error=None if draft else "invalid_draft")
+        valid = [s for s in samples if s[0]]
+        if valid:
+            keys = [normalize_answer(s[0]) for s in valid]
+            counts = {kk: keys.count(kk) for kk in keys}
+            best = max(counts.values())
+            chosen = next(s for s, kk in zip(valid, keys) if counts[kk] == best)  # beraberlikte ilk örnek
+            draft, thought = chosen[0], chosen[1]
+        else:
+            draft, thought = None, samples[0][1]
+        obs = "direct look at the image, no tools"
+        params = {"answer": draft if draft is not None else samples[0][2]}
+        if len(samples) > 1:
+            votes: dict[str, int] = {}
+            for s in samples:
+                label = s[0] if s[0] else "(unusable)"
+                votes[label] = votes.get(label, 0) + 1
+            params["votes"] = votes
+            obs = (f"{len(samples)} independent direct looks, no tools; votes: "
+                   + ", ".join(f"{a!r} x{n}" for a, n in sorted(votes.items(), key=lambda kv: -kv[1])))
+        if draft is None:
+            obs += f"; unusable draft: {samples[0][3]}"
+        step = Step(-1, thought, "draft", params, obs, error=None if draft else "invalid_draft")
         steps.append(step)
         yield AgentEvent("step", step)
         return draft
@@ -209,7 +251,9 @@ class Agent:
         min_tools = self.min_tool_calls if min_tool_calls is None else max(0, int(min_tool_calls))
         t_start = time.perf_counter()
         original = image if image is not None else load_image(item.image_path)
-        hidden = dataclasses.replace(item, answer="")  # gold cevap planner/verifier'a gitmez
+        # gold cevap ve referans araç zinciri (VTC-Bench_GTToolChain, yalnız analiz için) planner/verifier'a gitmez
+        hidden = dataclasses.replace(item, answer="", meta={k: v for k, v in (item.meta or {}).items()
+                                                             if k != "gt_toolchain"})
         verifier = self.verifier_lookup(item.category) if use_verifier else None
         if use_verifier and verifier is None and item.category not in self._warned:
             self._warned.add(item.category)
@@ -218,6 +262,7 @@ class Agent:
         steps: list[Step] = []
         feedback: list[str] = []
         working, version = original, 0  # version: çalışma görselinin sürümü (0 = orijinal)
+        display: Optional[np.ndarray] = None  # son analiz aracının ek açıklamalı görseli (yalnız gösterim)
         seen: dict[tuple, int] = {}  # (tool, params, input version) -> adım no
         rejected: set[str] = set()
         candidate: Optional[str] = None
@@ -272,7 +317,8 @@ class Agent:
                         hidden, original,
                         working if (self.send_working_image and version != 0) else None,
                         steps, specs, _validate, feedback,
-                        step_no=i + 1, max_steps=max_steps, final_step=final_step)
+                        step_no=i + 1, max_steps=max_steps, final_step=final_step,
+                        display=display if self.send_working_image else None)
                 except LLMError as e:
                     step = Step(i, "", "error", {}, f"HATA: LLM çağrısı başarısız: {e}", error="llm_error")
                     steps.append(step)
@@ -326,8 +372,16 @@ class Agent:
                     step = Step(i, d.thought, d.tool, params, _obs_text(obs.text, obs.data),
                                 data=dict(obs.data or {}),
                                 error="tool_error" if obs.text.startswith("HATA") else None)
-                    if obs.image is not None:
-                        working, version = obs.image, version + 1
+                    if not self.annotations_display_only:
+                        step.data.pop("_display_only", None)
+                    if obs.image is not None and step.data.get("_display_only"):
+                        # analiz aracının ek açıklaması: planner görür, araçlar önceki çalışma görselinde kalır
+                        display = obs.image
+                        step.data["_image_shape"] = list(obs.image.shape)
+                        if self.writer:
+                            step.image_path = self.writer.save_step_image(item.id, i, obs.image)
+                    elif obs.image is not None:
+                        working, version, display = obs.image, version + 1, None
                         step.data["_produced_image"] = True
                         step.data["_image_shape"] = list(obs.image.shape)
                         if self.writer:

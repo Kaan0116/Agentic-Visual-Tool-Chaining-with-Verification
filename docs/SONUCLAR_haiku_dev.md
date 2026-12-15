@@ -26,7 +26,13 @@ Bir ajan koşusu (71 soru) ~$0.30 ve 6 paralel işle ~8 dk; baseline ~$0.02.
 | h0: v4 kodu, `claude.yaml` (pixel, strict kapı, v3 promptu) | 37 / 34 | 36 / – | %50.7 | −0.7 pp |
 | h1: + bozulma teşhisi promptu, taslağa bağlanmama, `free` kapı | 39 / 36 | 42 / 41 | %58.5 | +5.6 pp |
 | h2: + `seen` çerçeve, cevap biçimi (özgün yazı, basılı birim) | 36 / 42 | 44 / 43 | %61.3 | +6.4 pp |
-| h3: + `effort: medium` (baseline, taslak, planner, verifier'lar) | 36 / 41 | 45 / 46 | **%64.1** | **+9.9 pp** |
+| h3: + `effort: medium` (baseline, taslak, planner, verifier'lar) | 36 / 41 | 45 / 46 | %64.1 | +9.9 pp |
+| h4: + "baş aşağı fotoğraf / aşırı pozlama" ipuçları (geri alındı) | (h3) | 45 / 42 | %61.3 | — |
+| h6: denetim düzeltmesi (promptta dev etiketi yok) + analiz ek açıklaması yalnız gösterim | 36 / 36 | 41 / 46 | **%61.3** | **+10.6 pp** |
+| h6 kontrol kolu: ek açıklama çalışma görseli olur (eski davranış) | 36 / 36 | 40 / 44 | %59.2 | +8.5 pp |
+
+h0–h5'in mutlak sayıları **iyimser**: h2–h5 promptundaki biçim örneği ("苏州, Suzhou değil") bir dev sorusunun
+(ocr_27) altın cevabıydı. h6'da veri setinde geçmeyen bir örnekle değiştirildi; h6 temiz karşılaştırmadır.
 
 h2 kategori bazında (koşu 1 / koşu 2, baseline → ajan): OCR %33→%40 / %33→%40, Counting %58→%65 / %65→%58,
 Chart %53→%70 / %67→%73.
@@ -55,6 +61,30 @@ Chart %53→%70 / %67→%73.
 5. **Effort.** `medium` baseline'ı değiştirmedi (%54.9 → %54.2, gürültü içinde) ama ajanı +2.8 puan artırdı:
    ek düşünme araç çıktısı üzerinde akıl yürütürken (ölçek okuma, büyüme oranı hesabı) işe yarıyor.
    Maliyet ajan koşusu başına $0.30 → $0.34. → `configs/haiku.yaml: effort: medium`.
+
+6. **Analiz araçlarının ek açıklaması.** count_components / find_contours / detect_shapes numaralı kutulu renkli
+   görseli çalışma görseli yapıyordu; planner ikinci kez saydığında araç bu çizimi Otsu'yla yeniden eşikleyip
+   anlamsız sayı veriyordu (counting_37: maskede 21 blob, çizimde 1-2). Artık ek açıklama yalnızca gösterilir
+   (`agent.annotations_display_only`, varsayılan açık); araçlar önceki maskede kalır. Aynı kodla eşleştirilmiş
+   kollar (h6): %61.3 / %59.2. count_components artık toplam beyaz alanı yazar ve birleşik bloblar için
+   "toplam alan / tek nesne alanı" tahminini önerir (counting_37'de 65879 / 234 ≈ 281, gold 287; planner bu
+   koşularda ipucunu "kaba" bulup kullanmadı).
+7. **Altyapı.** Paralel koşuda OCR motoru tek kilitte kuyruğa giriyordu ("OCR engine busy", h4'te 12 kez):
+   motor havuzu + motor başına 2 onnxruntime iş parçacığı (boşta 4-10x hızlı).
+
+## Gereksinim denetimi (proje planı + VTC-Bench)
+
+| Şart | Durum |
+|---|---|
+| Gold cevap planner/verifier'a gitmez | ✓ (`answer=""`) |
+| Referans araç zinciri yalnız tanı için (VTC-Bench README) | ✓ planner görmüyordu; verifier'a giden `meta`'dan da çıkarıldı (test) |
+| Test bölmesine dokunulmaz; ayar dev'de | ✓ bu çalışmada test koşusu yok |
+| Baseline: aynı soru, model, sarmalayıcı, effort, cevap kuralı | ✓ taslak = baseline çağrısı |
+| Promptta dev etiketi yok | ✓ h6'dan itibaren (yukarıya bakın) |
+| temperature 0 / seed | Claude kabul etmiyor; önbellek + 2 tekrar ortalaması |
+| "En az iki adımlı döngü" | Verifier taslağı onaylarsa araçsız durulur (~%6). `verify_draft_stop: false` her cevapta en az bir araç ister |
+| Verifier katkısı ablation ile | Haiku için `--no-verifier` kolu henüz koşulmadı |
+| VTC-Bench puanlaması LLM judge (varsayılan gpt-4o-mini) | Bizde katı kural; `--judge` ile judge'lı sütun ayrı |
 
 ## Açık kalanlar
 

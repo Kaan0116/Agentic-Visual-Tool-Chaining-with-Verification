@@ -251,3 +251,19 @@ def test_claude_config_v5_behaviour():
     # pixel modunda executor şemaları "frame" işareti dışında aynı
     specs = {s["name"]: s for s in real_executor("pixel").specs()}
     assert specs["crop"]["params_schema"]["properties"]["x1"]["description"] == "left edge, pixels"
+
+
+def test_loop_analysis_annotation_is_display_only(tmp_path):
+    """count_components'ın ek açıklamalı görseli planner'a gösterilir ama çalışma görseli olmaz: ikinci
+    count_components aynı maskede çalışır (önceden renkli ek açıklamayı yeniden eşikliyordu, counting_37)."""
+    thr = {"thought": "mask", "action": "call_tool", "tool": "threshold", "params": {"method": "otsu"}}
+    cc = {"thought": "count", "action": "call_tool", "tool": "count_components", "params": {"min_area": 1}}
+    cc2 = {"thought": "count again", "action": "call_tool", "tool": "count_components",
+           "params": {"min_area": 1, "split_touching": True}}
+    agent, resp = _norm_agent(tmp_path, [thr, cc, cc2, {"action": "answer", "answer": "7"}], mode="pixel")
+    r = agent.run(make_item(tmp_path))
+    assert r.steps[1].data.get("_display_only") and not r.steps[1].data.get("_produced_image")
+    assert r.steps[2].data["count"] == r.steps[1].data["count"]  # aynı maske, aynı sayı
+    assert "ANNOTATED result of the last analysis tool" in resp.prompts[2][1]
+    assert "annotated view only; the working image is unchanged" in resp.prompts[2][1]
+    assert "total white area" in r.steps[1].observation_text

@@ -74,6 +74,10 @@ agent:
   min_tool_calls: 1            # >0: planner bu kadar başarılı araç çağrısı yapmadan cevap veremez (son adım hariç).
                                # v2'de 1: ilk dev koşusunda planner araç denemeden pes ediyordu (ocr_32). 0 = serbest
   draft_first: true            # v3: önce araçsız bak (baseline ile aynı çağrı), sonra araçlarla doğrula
+  annotations_display_only: true  # analiz araçlarının ek açıklamalı görseli planner'a gösterilir ama çalışma görseli
+                               # olmaz (false: eski davranış; ikinci sayım renkli ek açıklamayı yeniden eşikliyordu)
+  draft_samples: 1             # >1: taslak için bu kadar bağımsız araçsız bakış (örnek 0 = baseline çağrısı, diğerleri
+                               # ayrı önbellek tuzuyla); çoğunluk cevabı taslak olur, oylar planner'a gösterilir
   change_policy: strict        # strict (v3; eski adı 'verifier'): taslaktan farklı cevap ancak verifier onu onaylarsa (ya da
                                # taslağı reddettiyse) geçer. veto: farklı cevap geçer, yalnızca verifier onu açıkça
                                # reddederse taslak korunur. free: kapı yok (v2). v3 dev: strict net +3 soru, varsayılan kalır;
