@@ -400,3 +400,36 @@ def test_ocr_upscale_is_capped(monkeypatch):
     ocr.run_ocr(np.zeros((2, 5000, 3), np.uint8), upscale=4)
     h, w = seen["shape"][:2]
     assert max(h, w) <= ocr.MAX_OCR_SIDE and h * w <= ocr.MAX_OCR_PIXELS * 1.01
+
+
+def test_rapid_engine_pool_gives_each_thread_its_own_engine(monkeypatch):
+    """Paralel çağrılar aynı motoru aynı anda kullanmamalı; havuz POOL_SIZE'ı aşmamalı."""
+    import queue
+    import sys
+    import time
+    import types
+    from concurrent.futures import ThreadPoolExecutor
+
+    import tools.ocr as ocr
+    made, in_use, clash = [], set(), []
+
+    class FakeEngine:
+        def __init__(self):
+            made.append(self)
+
+    monkeypatch.setitem(sys.modules, "rapidocr_onnxruntime", types.SimpleNamespace(RapidOCR=FakeEngine))
+    monkeypatch.setattr(ocr, "_pool", queue.LifoQueue())
+    monkeypatch.setattr(ocr, "_pool_made", 0)
+    monkeypatch.setattr(ocr, "POOL_SIZE", 3)
+
+    def use(_):
+        with ocr._rapid_engine() as eng:
+            if id(eng) in in_use:
+                clash.append(eng)
+            in_use.add(id(eng))
+            time.sleep(0.02)
+            in_use.discard(id(eng))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(use, range(24)))
+    assert not clash and 1 <= len(made) <= 3

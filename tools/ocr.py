@@ -5,10 +5,13 @@ Yedek: pytesseract (Tesseract sistemde kuruluysa). Motorlar ilk kullanımda bir 
 """
 from __future__ import annotations
 
+import contextlib
 import functools
 import math
+import os
+import queue
 import threading
-from typing import Optional
+from typing import Iterator, Optional
 
 import cv2
 import numpy as np
@@ -17,9 +20,15 @@ from common.types import Observation, Tool
 from tools._cv import as_bgr, as_gray, box_props, clamp_box, enum, num
 from tools._frame import coord_note, fbox
 
-_lock = threading.Lock()
-_engines: dict = {}
-LOCK_TIMEOUT_S = 60      # zaman aşımına uğramış bir çağrı kilidi tutuyorsa sonsuza dek bekleme
+_lock = threading.Lock()  # tesseract yolu
+LOCK_TIMEOUT_S = 60      # zaman aşımına uğramış bir çağrı motoru tutuyorsa sonsuza dek bekleme
+# RapidOCR örneği thread-safe değil (çağrı argümanları motor durumunu değiştiriyor). Tek motor + tek kilit,
+# paralel koşuda (agent.run --workers; araç + verifier OCR'ları) 60 sn'yi aşan bekleme ve "OCR engine busy"
+# hatası veriyordu. Havuz: her çağrı bir motoru tek başına kullanır, en fazla POOL_SIZE motor yaratılır.
+POOL_SIZE = max(1, min(4, (os.cpu_count() or 2) // 2))
+_pool: "queue.LifoQueue" = queue.LifoQueue()
+_pool_lock = threading.Lock()
+_pool_made = 0
 MAX_OCR_PIXELS = 12_000_000
 MAX_OCR_SIDE = 8000
 
@@ -42,15 +51,42 @@ def available_engines() -> list[str]:
     return out
 
 
-def _rapidocr():
-    if "rapidocr" not in _engines:
-        from rapidocr_onnxruntime import RapidOCR
-        _engines["rapidocr"] = RapidOCR()
-    return _engines["rapidocr"]
+@contextlib.contextmanager
+def _rapid_engine() -> Iterator:
+    """Havuzdan bir RapidOCR motoru (yoksa ve sınır dolmadıysa yaratır); çağrı bitince havuza döner."""
+    global _pool_made
+    try:
+        eng = _pool.get_nowait()
+    except queue.Empty:
+        with _pool_lock:
+            make = _pool_made < POOL_SIZE
+            if make:
+                _pool_made += 1
+        if make:
+            try:
+                from rapidocr_onnxruntime import RapidOCR
+                eng = RapidOCR()
+            except Exception:
+                with _pool_lock:
+                    _pool_made -= 1
+                raise
+        else:
+            try:
+                eng = _pool.get(timeout=LOCK_TIMEOUT_S)
+            except queue.Empty:
+                raise RuntimeError(f"OCR engines busy for more than {LOCK_TIMEOUT_S}s") from None
+    try:
+        yield eng
+    finally:
+        _pool.put(eng)
 
 
 def _ocr_rapid(img: np.ndarray) -> list[dict]:
-    eng = _rapidocr()
+    with _rapid_engine() as eng:
+        return _ocr_rapid_with(eng, img)
+
+
+def _ocr_rapid_with(eng, img: np.ndarray) -> list[dict]:
     bgr = as_bgr(img)
     # text_score: RapidOCR varsayılanı 0.5'in altını sessizce atar; filtrelemeyi min_conf ile biz yapıyoruz.
     # kwargs verilince motor durumu değişir, bu yüzden üç değer de her çağrıda açıkça verilir.
@@ -174,12 +210,15 @@ def run_ocr(image: np.ndarray, engine: str = "auto", upscale: float = 1.0,
         if not engs:
             raise RuntimeError("no OCR engine installed: pip install rapidocr_onnxruntime")
         engine = engs[0]
-    if not _lock.acquire(timeout=LOCK_TIMEOUT_S):  # motorlar thread-safe değil
-        raise RuntimeError(f"OCR engine busy for more than {LOCK_TIMEOUT_S}s (a previous call may have timed out)")
-    try:
-        lines = _ocr_rapid(img) if engine == "rapidocr" else _ocr_tesseract(img)
-    finally:
-        _lock.release()
+    if engine == "rapidocr":
+        lines = _ocr_rapid(img)  # motor havuzu (her çağrı kendi motorunu kullanır)
+    else:
+        if not _lock.acquire(timeout=LOCK_TIMEOUT_S):
+            raise RuntimeError(f"OCR engine busy for more than {LOCK_TIMEOUT_S}s (a previous call may have timed out)")
+        try:
+            lines = _ocr_tesseract(img)
+        finally:
+            _lock.release()
     if scale != 1.0:
         for l in lines:
             l["bbox"] = [int(round(v / scale)) for v in l["bbox"]]
