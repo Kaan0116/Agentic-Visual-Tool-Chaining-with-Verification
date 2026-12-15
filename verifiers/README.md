@@ -31,9 +31,35 @@ Belirsiz durumda reddetmek doğru cevapları iterdi, bu yüzden belirsiz durumla
 | `verifier_config`, `verifier_llm` | config'teki `verifiers` bölümü; verifier'ların ayrı LLM çağrıları (aynı log ve maliyet takibi) |
 
 Diğer modüller:
+- `restore.py`: **görsel onarımı** (v5). Verifier'lar artık orijinal görseli değil, kendi teşhisleriyle onarılmış
+  görseli okur; ayrıntı aşağıda.
 - `locate.py`: LLM'den bölge isteme. Koordinat konvansiyonu deneyle seçildi: model görselin
   GÖRDÜĞÜ boyuttaki pikselini verir, ölçekleme kodda yapılır (`experiments/coord_frames/FINDINGS.md`).
 - `safe_math.py`: `eval` yerine AST tabanlı aritmetik.
+
+## Görsel onarımı (`restore.py`, v5)
+
+VTC-Bench görselleri bilerek bozulmuş (karanlık, tuz-biber gürültüsü, 90/180° dönük, aynalı). Verifier'lar
+orijinal görseli okuduğu için kendi OCR'ları / grafik çıkarımları hiçbir şey bulamıyor, Haiku dev koşularında
+kararların ~%93'ü "doğrulanamadı" oluyordu. `restore(image)` bozulmayı **yalnızca görselden** teşhis eder
+(trace, soru ve aday cevap kullanılmaz: bağımsızlık korunur) ve geri alır:
+
+| Adım | Teşhis | Onarım |
+|---|---|---|
+| Pozlama | parlaklık aralığı (p0.5–p99.5) < 150 ve görselde parlak hiçbir şey yok (p99.5 < 200) | doğrusal seviye germe (kazanç ≤ 16; ≥ 4 ise 3x3 Gauss) |
+| Tuz-biber | yalıtılmış uç piksel oranı ≥ %6: kesin; %0.8–6: şüpheli (tarama deseni, ince ızgara da olabilir) | medyan 5x5; şüphelide medyan 3x3 yalnızca OCR tanıma puanını ≥ %10 artırıyorsa |
+| Dönme | metin satırı kutularının en-boy oranı + RapidOCR satır açı sınıflayıcısı (0/180) oylaması; kazanan açı oyların ≥ %65'i ve yeterli ağırlıkta olmalı | 90'ın katı kadar döndürme |
+| Ayna | yatay çevrilmiş görselin OCR tanıma puanı ≥ 1.3 kat ve ≥ 5 puan fazla; ya da ≥ 3 puan fazla + açı oyları aynalı tarafta belirgin daha tutarlı | yatay çevirme (dönmeden önce) |
+
+Kanıt zayıfsa (az metin, yakın puanlar, "aynalı da olabilir") görsel olduğu gibi bırakılır. Sonuç görsel
+başına önbellekte. Düzeltilmeyenler: 90'ın katı olmayan eğiklik, bulanıklık, parlama, aşırı pozlama.
+
+Dev (71 görsel) teşhis dökümü: `python -m experiments.verifier_check.restore_check`. Referans araç zincirinde
+Rotate/Flip olan ve metni okunabilen görsellerin hepsinde yön doğru bulundu; yanlış çevirme/döndürme yok
+(ayrıntı: `experiments/verifier_check/RESULTS.md`).
+
+Kullanım: OCR ve chart `restore(image)`, counting `restore(image, orientation=False)` (sayım yönden bağımsız).
+Kapatmak için `verifiers.<ocr|chart|counting>.restore: false`.
 
 ## OCR verifier (`ocr.py`)
 
@@ -54,6 +80,14 @@ ama birbirlerinden değil (aynı pikseller).
 | En az iki güvenli okuma (OCR güveni ≥ 0.8) adaydan harf/rakam olarak farklı aynı metni gösteriyor | ret + öneri |
 | Yakın ama birebir olmayan okuma, başka bir kelimenin parçası ("2012" içinde "12"), tek karakterlik cevap, ya da hiçbir benzer metin yok | doğrulanamadı |
 
+- **Onarılmış görünüm (v5):** yukarıdaki okumalar önce onarılmış görselde yapılır; LLM bölgesi de onarılmış
+  görselde sorulur. Karar çıkmazsa orijinal görselde eski yol denenir (bölge geometrik olarak geri çevrilir,
+  ikinci LLM çağrısı yok). Görsel döndürülmüş/aynalanmışsa orijinal görünümden gelen **ret sayılmaz**.
+- **Benzer karakterler (v5):** alternatif adaydan yalnızca OCR'ın ayıramadığı karakterlerde (0/O/D, 1/I/l, 5/S,
+  8/B, 2/Z, 6/G) farklıysa ret değil doğrulanamadı. Dev: doğru plaka "GJ01DY6855", "GJ010Y6855" okunduğu için
+  reddediliyor ve ajan yanlış öneriye geçiyordu.
+- **Bölgede başka sayılar (v5):** sayısal aday bölgede okunsa da, bölgede başka sayılar da varsa (besin tablosu,
+  fiş) onay yok: hangisinin sorulan değer olduğu bilinmiyor.
 - Noktalama, tire türü ve aksan farkı ("2019–2020" / "2019-2020") ret sebebi değildir.
 - LLM bölgesi kapalıysa (`llm_region: false`) OCR verifier hiç onay vermez: metnin görselde bir yerde
   geçmesi cevap olduğunu göstermez.
@@ -116,6 +150,13 @@ uyuyorsa belirsiz sayılır.
 | Hiçbir şık; aday bir şık değil; olgular yetersiz; desteklenmeyen grafik; hesap hatası | doğrulanamadı |
 | Etiket cevabı ("hangisi en yüksek?") ajanınkinden farklı | doğrulanamadı (asla ret: yakın değerler ayırt edilemez) |
 
+- **Onarım (v5):** olgular onarılmış görselden çıkarılır. Yalnızca fotometrik onarım yapıldıysa ve karar
+  çıkmadıysa orijinal de denenir; döndürülmüş/aynalı görselde denenmez.
+- **Bağlanmamış sayılar (v5):** ifadedeki bir sayı yalnızca serbest OCR metnine dayanıyorsa (hiçbir çubuğa,
+  dilime, eksene bağlı değil) karar verilmez. Hesap LLM'i böyle sayıları sorulan öğeyle yalnızca okuma sırasına
+  bakarak eşleştirir; akış/infografik grafiklerde yanlış çıkar (dev chart_66: gold şık reddedildi).
+- **Sıra eksenleri (v5):** tick'leri ardışık tam sayı olan eksenlerden (ay/hafta numarası) okunan değerlerin
+  hatası en az yarım birimdir (etiket hücrenin ortasını mı kenarını mı gösteriyor bilinmez; dev chart_19).
 - **Pasta payları:** küçük dilimlerde ±1 puan %5'ten büyüktür. Bu kural chart_5'teki yanlış reddi giderdi
   (gerçek %8, ölçülen %7.2).
 - **Hesap güvenliği:** ifadedeki her sayı olgulardaki bir DEĞERE dayanmalı (piksel koordinatı, görsel
@@ -164,6 +205,11 @@ kullanılmaz, yalnızca `evidence["agent_tool_counts"]` içinde kaydedilir.
 
 Şıksız sorularda (`counting_69`) aynı kural ajanın sayısına uygulanır; ret önerisi CV medyanıdır.
 
+**v5:** sayım, fotometrik olarak onarılmış görselde yapılır (karanlık görselde Otsu anlamsız). **İz tutarlılığı
+artık ret vermez** (varsayılan `trace_reject: false`): Haiku dev koşularında (h0–h8) bu retlerin 39'undan 29'u
+doğru cevabı reddetti, "doğru" 10 rette de önerilen şık gold değildi. Çelişki kanıta yazılır
+(`evidence["trace_votes"]`, `trace_note`), karar "doğrulanamadı" kalır.
+
 **Dev ölçümü** (LLM'siz sezgisel hedef, gold şık ve gold'a en yakın yanlış şık; 26 item):
 `python -m experiments.verifier_check.counting_gold_check --no-llm`
 
@@ -185,22 +231,27 @@ verifiers:
     llm_region: true     # ucuz okumalar yetmezse LLM'den bölge iste
     confident: 0.8       # ret için gereken OCR güveni (Hafta 5'te dev kümesinde ayarlanacak)
     llm_read: false      # ablation: LLM bölgeyi iki kırpımda okur (kapsam artar, yanlış ret de gelir)
+    restore: true        # v5: okumadan önce görseli onar (kodda varsayılan; config.yaml'da yazılı değil)
   chart:
     rel_tol: 0.05
     pie_abs_pp: 1.0      # pasta payı ölçüm hatası (yüzde puanı)
     axis_err_frac: 0.01  # eksenden okunan değerin hatası (eksen aralığının oranı)
+    restore: true        # v5 (kodda varsayılan)
   counting:
     llm_spec: true       # hedef tanımı için LLM (yalnızca soru metni); false = anahtar kelime sezgisi
     rel_tol: 0.05
     max_spread: 0.15     # bağımsız CV sayımları arasında izin verilen yayılım
     min_count: 3
     fg_range: [0.003, 0.6]
+    restore: true        # v5 (kodda varsayılan): pozlama + tuz-biber onarımı
+    trace_check: true    # ajanın kendi sayım araçlarıyla çelişkiyi kanıta yaz
+    trace_reject: false  # v5: çelişki ret OLMASIN (true = eski davranış; dev'de isabet %26)
 ```
 
 ## Test
 
 ```bash
-pytest tests/test_verifier_ocr.py tests/test_verifier_chart.py tests/test_verifier_counting.py tests/test_safe_math.py tests/test_verifier_base.py -q
+pytest tests/test_verifier_ocr.py tests/test_verifier_chart.py tests/test_verifier_counting.py tests/test_verifier_restore.py tests/test_safe_math.py tests/test_verifier_base.py -q
 ```
 
 Testler API çağırmaz (LLM adımları mock).

@@ -36,6 +36,11 @@ Bir ajan koşusu (71 soru) ~$0.30 ve 6 paralel işle ~8 dk; baseline ~$0.02.
 | h8: `--second-look` (aynı VLM'le cevabı görmeden 2 okuma) | 36 / 36 | 40 / 44 | %59.2 | +8.5 pp |
 | h9: + `diagnose` / `check_orientation` / `auto_fix` araçları (planner isterse çağırır) | 36 / 36 | 48 / 46 | %66.2 | +15.5 pp |
 | h9: + `auto_diagnose` (teşhis döngüden önce otomatik) | 36 / 36 | 47 / 48 | **%66.9** | **+16.2 pp** |
+| h10: h9 + `--min-tool-calls 0` (ilk araç zorunlu değil) | 36 / 36 | 47 / 47 | %66.2 | +15.5 pp |
+| h12: h9 kodu, donmuş kopyadan tekrar (eski verifier'lar) | 36 / 36 | 46 / 47 | %65.5 | +14.8 pp |
+| h12: + yeni verifier'lar (`verifiers/restore.py`) — **güncel varsayılan** | 36 / 36 | 47 / 48 | %66.9 | +16.2 pp |
+| h12: + `draft_samples: 3` | 36 / 36 | 45 / 44 | %62.7 | +12.0 pp |
+| h12: + `draft_samples: 3` + `effort_routing: on` | 36 / 36 | 47 / 44 | %64.1 | +13.4 pp |
 
 h0–h5'in mutlak sayıları **iyimser**: h2–h5 promptundaki biçim örneği ("苏州, Suzhou değil") bir dev sorusunun
 (ocr_27) altın cevabıydı. h6'da veri setinde geçmeyen bir örnekle değiştirildi; h6 temiz karşılaştırmadır.
@@ -98,6 +103,20 @@ Chart %53→%70 / %67→%73.
     `agent.auto_diagnose` teşhisi planner'ın ilk isteminin önüne koyar (LLM çağrısı yok): %66.9. Yalnızca araç
     olarak sunulduğunda planner 71 sorunun 2-3'ünde çağırdı (%66.2): o koldaki artışın çoğu araçlara
     bağlanamaz (gürültü ±3 puan, istem metni değişti).
+
+12. **İlk araç zorunluluğu (h10):** kaldırınca doğruluk aynı (%66.2), LLM çağrısı %13 az; ama 71 cevabın 24-29'u hiç
+    araç kullanmıyor (zorunluyken 5). Proje planı araçlı döngü istediği için zorunluluk kalır.
+13. **Yeni verifier'lar (h12):** verifier görselin kendi kopyasında bozulmayı (karanlık, gürültü, dönme, ayna) geri alıp
+    öyle kontrol eder; iz tutarlılığı artık ret vermez. Canlı kararlar, iki koşu toplamı: eskide 7 doğru / 6 yanlış,
+    yenide 14 doğru / 1 yanlış. Kapsam hâlâ düşük (kayıtlı 556 adayda %4.3 -> %6.7). Doğruluk farkı (+2 soru, iki koşuda)
+    gürültü içinde: kazanç kararların isabetinde.
+14. **Oylama ve emek yönlendirme (h12): doğruluk artmadı**, maliyet %10 / %24 arttı; varsayılan kapalı. Güven etiketi ise
+    ayırt edici (yönlendirme kolu, iki koşu): high 38/41 (%93), medium 15/29 (%52), low 38/72 (%53). Pratikte "bu cevaba
+    güven / elle kontrol et" işareti olarak kullanılabilir.
+15. **Ölçüm notları.** h11 kolları GEÇERSİZ sayıldı: `tools_by_category: null` olduğu için planner o sırada yazılmakta olan
+    araç modüllerini gördü. h9 koşuları sırasında verifier kodu değişiyordu; h12 bu yüzden donmuş kopyalardan koşuldu.
+    h12 kolları ortak LLM önbelleğini paylaşır: aynı istemler h9 ile aynı cevabı verir, yani h12 bağımsız yeni bir
+    örneklem değildir. Tüm ayarlar aynı 71 dev sorusunda seçildi; test bölümü çalıştırılmadı.
 
 ## Gereksinim denetimi (proje planı + VTC-Bench)
 

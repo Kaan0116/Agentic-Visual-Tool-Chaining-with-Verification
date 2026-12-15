@@ -141,9 +141,10 @@ def test_wrong_number_is_not_accepted():
 
 @needs_ocr
 def test_mirrored_text_needs_question_hint(tmp_path):
+    """Onarım kapalıyken (use_restore=False) ayna yazı yalnızca sorudaki ipucuyla okunur."""
     img = cv2.flip(text_img(["MIRROR TEXT"]), 1)
     llm, _ = _locating_llm(tmp_path, (300, 20, 690, 100))  # aynalı görselde yazının durduğu yer
-    assert OCRVerifier(use_llm_region=True, llm=llm).verify(
+    assert OCRVerifier(use_llm_region=True, llm=llm, use_restore=False).verify(
         item("This is a left-right mirrored image. What does it say?"), img, "MIRROR TEXT", []).ok
 
 

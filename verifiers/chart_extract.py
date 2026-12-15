@@ -110,15 +110,24 @@ class ChartFacts:
     notes: list = field(default_factory=list)
 
     def number_sources(self, axis_err_frac: float = 0.01, pie_abs_pp: float = 1.0) -> list[tuple[float, float]]:
-        """Olgulardaki DEĞER sayıları ve tahmini mutlak hataları: [(değer, hata)].
+        """Olgulardaki DEĞER sayıları ve tahmini mutlak hataları: [(değer, hata)]. Ayrıntı: tagged_sources."""
+        return [(v, e) for v, e, _ in self.tagged_sources(axis_err_frac, pie_abs_pp)]
+
+    def tagged_sources(self, axis_err_frac: float = 0.01, pie_abs_pp: float = 1.0) -> list[tuple[float, float, str]]:
+        """Olgulardaki DEĞER sayıları, tahmini mutlak hataları ve kaynağı: [(değer, hata, tür)].
 
         Piksel koordinatları, görsel boyutu, yarıçap ve R² bilerek dışarıda: hesapta kullanılan her sayı
         bunlardan birine dayanmalı (literals_grounded). Hata:
           - basılı etiketler, OCR metnindeki sayılar, tick değerleri: 0 (okunan metin)
-          - eksenden okunan değerler: axis_err_frac x eksen aralığı (sürelerde iki kenar: 2x)
+          - eksenden okunan değerler: axis_err_frac x eksen aralığı (sürelerde iki kenar: 2x). Tick'leri ardışık
+            tam sayı olan eksenlerde (ay/hafta/gün numarası gibi SIRA eksenleri) en az yarım birim: etiket
+            hücrenin ortasını mı kenarını mı gösteriyor bilinmez, "10. ayın sonu" 10.5 diye okunur
           - pasta payları: pie_abs_pp yüzde puanı (kesir yazımında /100)
+        Tür: "tick" (eksen etiketi), "mark" (eksenden okunan öğe değeri), "label" (bir öğeye/dilime BAĞLI basılı
+        etiket), "pie" (ölçülen pay), "text" (hiçbir öğeye bağlanmamış OCR metni: hangi öğeye ait olduğu
+        doğrulanmamıştır; bkz. ChartVerifier).
         Değerler to_text'teki yazımla aynı yuvarlanır ki ifadedeki sayı birebir eşleşsin."""
-        src: list[tuple[float, float]] = []
+        src: list[tuple[float, float, str]] = []
 
         def nums(text):
             return [float(m.group(0)) for m in _NUM_TXT.finditer(str(text or "").replace(",", ""))]
@@ -130,25 +139,27 @@ class ChartFacts:
         for i, ax in enumerate(self.axes, 1):
             vals = [v for v, _ in ax.labels]
             ax_err[i] = axis_err_frac * (max(vals) - min(vals)) if len(vals) >= 2 else 0.0
-            src += [(fmt(v), 0.0) for v in vals]
+            if ax.unit is None and is_ordinal_ticks(vals):
+                ax_err[i] = max(ax_err[i], 0.5)
+            src += [(fmt(v), 0.0, "tick") for v in vals]
             for t in ax.ticks:
-                src += [(x, 0.0) for x in nums(t)]
+                src += [(x, 0.0, "tick") for x in nums(t)]
         for m in self.marks:
             e = ax_err.get(m.axis, 0.0)
             for v in (m.lo, m.hi):
                 if v is not None:
-                    src.append((fmt(v), e))
+                    src.append((fmt(v), e, "mark"))
             if m.kind == "bar" and m.lo is not None and m.hi is not None:
-                src.append((fmt(abs(m.hi - m.lo)), 2 * e))
-            src += [(x, 0.0) for x in nums(m.label)]
-            src += [(x, 0.0) for x in nums(m.category)]
+                src.append((fmt(abs(m.hi - m.lo)), 2 * e, "mark"))
+            src += [(x, 0.0, "label") for x in nums(m.label)]
+            src += [(x, 0.0, "label") for x in nums(m.category)]
         for p in self.pies:
             for sct in p.sectors:
-                src.append((round(100 * sct.share, 1), pie_abs_pp))
-                src.append((round(sct.share, 3), pie_abs_pp / 100))
-                src += [(x, 0.0) for x in nums(sct.label) + nums(sct.value_label)]
+                src.append((round(100 * sct.share, 1), pie_abs_pp, "pie"))
+                src.append((round(sct.share, 3), pie_abs_pp / 100, "pie"))
+                src += [(x, 0.0, "label") for x in nums(sct.label) + nums(sct.value_label)]
         for t in self.texts:
-            src += [(x, 0.0) for x in nums(t.get("text"))]
+            src += [(x, 0.0, "text") for x in nums(t.get("text"))]
         return src
 
     @property
@@ -204,6 +215,16 @@ class ChartFacts:
         for n in self.notes:
             out.append(f"Note: {n}")
         return "\n".join(out)
+
+
+def is_ordinal_ticks(vals: list) -> bool:
+    """Tick değerleri ardışık tam sayılar mı (1, 2, 3, ...: ay/hafta/gün numarası gibi sıra ekseni)? OCR bir-iki
+    etiketi kaçırmış olabilir: en az 4 etiket, hepsi tam sayı, farkların çoğu tam 1."""
+    v = sorted(float(x) for x in vals)
+    if len(v) < 4 or any(abs(x - round(x)) > 1e-6 for x in v):
+        return False
+    diffs = [round(b - a) for a, b in zip(v, v[1:])]
+    return min(diffs) >= 1 and sum(d == 1 for d in diffs) >= 0.7 * len(diffs)
 
 
 def _fmt(v: Optional[float]) -> str:

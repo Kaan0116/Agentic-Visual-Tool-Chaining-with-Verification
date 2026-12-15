@@ -7,6 +7,10 @@
      aritmetik ifade yazar; ifade güvenli AST değerlendiricisiyle (verifiers/safe_math.py) hesaplanır.
      İfadedeki her sayı olgularda geçmeli (%1 yuvarlama payı): model dünya bilgisinden sayı uyduramaz.
 
+v5: olgular, verifier'ın kendi teşhisiyle onarılmış görselden çıkarılır (verifiers/restore.py). İfadedeki bir
+sayı yalnızca hiçbir öğeye bağlanmamış OCR metnine dayanıyorsa karar verilmez (unlinked_literals); ardışık tam
+sayı tick'li sıra eksenlerinden okunan değerlerin hatası en az yarım birimdir (chart_extract.is_ordinal_ticks).
+
 Karar (şıklı sorular). Bant = max(rel_tol x değer, yayılmış okuma hatası); rel_tol varsayılan %5.
 Okuma hatası sayı başına: eksenden okunan değer axis_err_frac x eksen aralığı, pasta payı pie_abs_pp
 puan, basılı etiket 0; ifade üzerinden birinci dereceden yayılır (safe_math.propagated_error).
@@ -26,9 +30,12 @@ dağılım, ısı haritası. Bunlarda "doğrulanamadı" döner; loop bunu ret sa
 """
 from __future__ import annotations
 
+import hashlib
 import math
 import re
+import threading
 import time
+from collections import OrderedDict
 from typing import Optional
 
 import numpy as np
@@ -37,6 +44,7 @@ from common.types import Item, Verifier, VerifyResult
 from verifiers.base import (is_option_letter, option_text, parse_number, text_similarity, unverifiable,
                             verifier_config, verifier_llm)
 from verifiers.chart_extract import extract
+from verifiers.restore import restore
 from verifiers.safe_math import UnsafeExpression, number_literals, propagated_error, safe_eval
 
 SYSTEM = ("You are a careful calculator for questions about a chart. You do NOT see the chart: you get facts "
@@ -72,6 +80,28 @@ def _verifier_config(name: str) -> dict:
         return {}
 
 
+_FACTS_CACHE: "OrderedDict[tuple, object]" = OrderedDict()
+_FACTS_CACHE_MAX = 8
+_FACTS_LOCK = threading.Lock()  # agent.run --workers: verifier'lar iş parçacıklarından çağrılır
+
+
+def cached_extract(image: np.ndarray):
+    """Loop aynı görseli taslak + her aday için yeniden doğrular; çıkarım (OCR dahil) tekrarlanmasın.
+    Dönen ChartFacts paylaşılır: değiştirilmemeli."""
+    key = (image.shape, str(image.dtype),
+           hashlib.blake2b(np.ascontiguousarray(image).tobytes(), digest_size=16).digest())
+    with _FACTS_LOCK:
+        if key in _FACTS_CACHE:
+            _FACTS_CACHE.move_to_end(key)
+            return _FACTS_CACHE[key]
+    facts = extract(image)
+    with _FACTS_LOCK:
+        _FACTS_CACHE[key] = facts
+        while len(_FACTS_CACHE) > _FACTS_CACHE_MAX:
+            _FACTS_CACHE.popitem(last=False)
+    return facts
+
+
 def _matches(x: float, sources: list, rel: float = 0.01) -> list:
     """x'e uyan kaynaklar: önce birebir yazım eşleşmesi, yoksa %rel yuvarlama payı."""
     exact = [(v, e) for v, e in sources if abs(abs(x) - abs(v)) <= 1e-9 * max(1.0, abs(v))]
@@ -88,6 +118,15 @@ def literals_grounded(expr: str, sources: list, n_items: int, rel: float = 0.01)
     bad = [x for x in number_literals(expr)
            if not _is_constant_or_count(x, n_items) and not _matches(x, sources, rel)]
     return not bad, bad
+
+
+def unlinked_literals(expr: str, tagged: list, n_items: int, rel: float = 0.01) -> list:
+    """İfadedeki sayılardan YALNIZCA serbest OCR metnine ("text") dayananlar: bir öğeye, dilime ya da eksene
+    bağlı hiçbir kaynağı olmayan sayılar. Küçük sabitler ve sayımlar hariç. tagged = ChartFacts.tagged_sources()."""
+    linked = [(v, e) for v, e, k in tagged if k != "text"]
+    free = [(v, e) for v, e, k in tagged if k == "text"]
+    return [x for x in number_literals(expr)
+            if not _is_constant_or_count(x, n_items) and not _matches(x, linked, rel) and _matches(x, free, rel)]
 
 
 def literal_errors(expr: str, sources: list) -> list[float]:
@@ -137,11 +176,12 @@ def best_unit_scale(v: float, vals: dict) -> float:
 class ChartVerifier(Verifier):
     category = "chart"
 
-    def __init__(self, rel_tol: Optional[float] = None, llm=None):
+    def __init__(self, rel_tol: Optional[float] = None, llm=None, use_restore: Optional[bool] = None):
         vcfg = _verifier_config("chart")
         self.rel_tol = float(rel_tol if rel_tol is not None else vcfg.get("rel_tol", 0.05))
         self.pie_abs_pp = float(vcfg.get("pie_abs_pp", 1.0))
         self.axis_err_frac = float(vcfg.get("axis_err_frac", 0.01))
+        self.use_restore = bool(vcfg.get("restore", True) if use_restore is None else use_restore)
         self._llm = llm
 
     def _get_llm(self):
@@ -150,10 +190,24 @@ class ChartVerifier(Verifier):
         return self._llm
 
     def verify(self, item: Item, image: np.ndarray, candidate: str, trace: list) -> VerifyResult:
+        # Çıkarımdan önce görseli verifier'ın kendi teşhisiyle onar (karanlık, gürültü, 90/180 dönme, ayna):
+        # bozuk görselde eksen etiketleri okunmuyor, "desteklenen öğe yok" çıkıyordu (verifiers/restore.py).
+        view = restore(image) if self.use_restore else None
+        if view is None or not view.changed:
+            return self._verify_facts(item, candidate, cached_extract(image), {})
+        res = self._verify_facts(item, candidate, cached_extract(view.image), {"restore": view.describe()})
+        if res.ok or not res.evidence.get("unverifiable") or view.geometric:
+            return res
+        # Yalnızca fotometrik onarım (seviye germe / medyan) yapıldıysa ve karar çıkmadıysa orijinalle de dene:
+        # germe soluk bir pastanın dilim sınırlarını bozabiliyor. Döndürülmüş/aynalı görselde orijinal denenmez
+        # (eksenler ters okunur).
+        plain = self._verify_facts(item, candidate, cached_extract(image), {"restore_tried": view.describe()})
+        return plain if (plain.ok or not plain.evidence.get("unverifiable")) else res
+
+    def _verify_facts(self, item: Item, candidate: str, facts, ev0: dict) -> VerifyResult:
         t0 = time.perf_counter()
-        facts = extract(image)
         facts_text = facts.to_text()
-        ev: dict = {"facts": facts_text, "rel_tol": self.rel_tol}
+        ev: dict = {"facts": facts_text, "rel_tol": self.rel_tol, **ev0}
         if not facts.supported:
             return unverifiable("no supported chart elements (bars with a value axis, line markers, pie sectors "
                                 "or printed data labels) could be extracted", **ev)
@@ -175,10 +229,20 @@ class ChartVerifier(Verifier):
 
         expr = str(obj.get("expression", ""))
         n_items = len(facts.marks) + sum(len(p.sectors) for p in facts.pies) + len(facts.texts)
-        sources = facts.number_sources(self.axis_err_frac, self.pie_abs_pp)
+        tagged = facts.tagged_sources(self.axis_err_frac, self.pie_abs_pp)
+        sources = [(v, e) for v, e, _ in tagged]
         ok_lits, bad = literals_grounded(expr, sources, n_items)
         if not ok_lits:
             return unverifiable(f"calculation used numbers that are not in the extracted facts: {bad}", **ev)
+        loose = unlinked_literals(expr, tagged, n_items)
+        if loose:
+            # Sayı grafikte basılı ama hiçbir çubuğa/dilime/eksene bağlanamadı: hesap LLM'i onu sorulan öğeyle
+            # yalnızca OCR okuma sırasına bakarak eşleştirdi. Akış/infografik türü grafiklerde bu eşleştirme
+            # yanlış çıkıyor (dev: "1.8 million" başka bir kutunun değeriydi; doğru cevap reddedildi).
+            # Doğrulanmamış eşleştirme ne onay ne ret gerekçesi olur.
+            ev.update(expression=expr, unlinked_numbers=loose)
+            return unverifiable(f"the calculation relies on printed numbers {loose} that could not be linked to a "
+                                f"specific bar, point, sector or axis, so which item they belong to is unchecked", **ev)
         try:
             v = safe_eval(expr)
         except UnsafeExpression as e:

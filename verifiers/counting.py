@@ -29,6 +29,11 @@ Yöntem (AID401 planı, Kişi B madde 4):
        - diğer durumlar                                                -> doğrulanamadı (adım 1-4'ün gerekçesi)
      Bu adım bağımsız bir sayım DEĞİLDİR: ajanın kendi ölçümüyle cevabı arasındaki çelişkiyi yakalar
      (ör. araç 116 sayıp A=117 gösterirken ajanın C=135 demesi). Kaynağı evidence["source"] ile ayrılır.
+     v5: varsayılan olarak RET VERMEZ (verifiers.counting.trace_reject: false); çelişki yalnızca kanıta yazılır
+     (evidence["trace_votes"], "trace_note"). Haiku dev koşularında bu retlerin 29/39'u doğru cevabı reddetti.
+
+  0. (v5) Sayımdan önce görsel fotometrik olarak onarılır (verifiers/restore.py: karanlık görselde seviye
+     germe, yoğun tuz-biber gürültüsünde medyan). Yönelim sayımı etkilemediği için teşhis edilmez.
 
 Sınırlar: kalabalık, yüz, araç, hayvan gibi fotoğraflardaki nesneler renk/parlaklıkla ayrılamaz; bunlar
 "CV ile sayılamaz" sayılır. Üst üste binen yoğun nesnelerde (pirinç yığını) watershed eksik sayar; yayılım
@@ -50,6 +55,7 @@ from common.types import Item, Verifier, VerifyResult
 from tools._cv import HSV_RANGES, as_bgr, as_gray
 from tools.analysis import _label_stats, _split_touching
 from verifiers.base import option_text, parse_number, unverifiable, verifier_config, verifier_llm
+from verifiers.restore import restore
 
 SPEC_SYSTEM = ("You read counting questions about images. You do NOT see the image. From the question text alone, "
                "describe the objects to count so that a classical computer-vision pipeline (color/brightness "
@@ -158,7 +164,8 @@ class CountingVerifier(Verifier):
     category = "counting"
 
     def __init__(self, llm=None, use_llm_spec: Optional[bool] = None, rel_tol: Optional[float] = None,
-                 max_spread: Optional[float] = None, min_count: Optional[int] = None):
+                 max_spread: Optional[float] = None, min_count: Optional[int] = None,
+                 use_restore: Optional[bool] = None, trace_reject: Optional[bool] = None):
         vcfg = _verifier_config("counting")
         self.use_llm_spec = bool(vcfg.get("llm_spec", True) if use_llm_spec is None else use_llm_spec)
         self.rel_tol = float(rel_tol if rel_tol is not None else vcfg.get("rel_tol", 0.05))
@@ -169,6 +176,14 @@ class CountingVerifier(Verifier):
         # v3: iz tutarlılığı yalnızca RET verir. Onay kapalı: ajanın yanlış ölçümü yanlış cevabını "doğruluyordu"
         # (v2 dev, counting_29: araç 150 -> D=153 onaylandı, gold 177)
         self.trace_accept = bool(vcfg.get("trace_accept", False))
+        # v5: iz tutarlılığı RET de vermez (varsayılan). Haiku dev koşularında (h0-h8) bu retlerin 39'undan 29'u
+        # yanlıştı (doğru cevabı reddetti) ve "doğru" 10 rette önerilen şık gold değildi: ajan, doğal fotoğrafta
+        # güvenilmez bulduğu araç sayısını bilerek kullanmıyor; verifier onu o sayıya geri itiyordu. Çelişki
+        # artık yalnızca kanıta yazılır (evidence["trace_votes"]). Eski davranış: verifiers.counting.trace_reject
+        self.trace_reject = bool(vcfg.get("trace_reject", False))
+        if trace_reject is not None:
+            self.trace_reject = bool(trace_reject)
+        self.use_restore = bool(vcfg.get("restore", True) if use_restore is None else use_restore)
         self._llm = llm
 
     def _get_llm(self):
@@ -199,6 +214,11 @@ class CountingVerifier(Verifier):
 
     # ---------------------------------------------------------- CV tahmini
     def estimate(self, image: np.ndarray, spec: dict) -> dict:
+        # Saymadan önce fotometrik onarım (karanlık görselde Otsu, gürültüde bileşen sayımı anlamsız):
+        # yalnızca pozlama + tuz-biber; yönelim sayımı etkilemez (verifiers/restore.py)
+        view = restore(image, orientation=False) if self.use_restore else None
+        if view is not None and view.changed:
+            image = view.image
         small = resize_max_side(image, ANALYSIS_MAX_SIDE)
         per_mask, values = {}, []
         lo, hi = self.fg_range
@@ -209,7 +229,10 @@ class CountingVerifier(Verifier):
                 est["skipped"] = "foreground fraction out of range"
                 continue
             values += [est[k] for k in ("components", "split", "area_ratio") if est.get(k)]
-        return {"per_mask": per_mask, "values": values}
+        out = {"per_mask": per_mask, "values": values}
+        if view is not None and view.changed:
+            out["restore"] = view.describe()
+        return out
 
     # ---------------------------------------------------------- karar
     def verify(self, item: Item, image: np.ndarray, candidate: str, trace: list) -> VerifyResult:
@@ -221,6 +244,11 @@ class CountingVerifier(Verifier):
             return res
         tc = self.trace_consistency(item, candidate, trace)
         if tc is None:
+            return res
+        if not tc.ok and not self.trace_reject:
+            # çelişki ret değil, not: karar "doğrulanamadı" kalır
+            res.evidence = {**(res.evidence or {}), "trace_votes": (tc.evidence or {}).get("trace_votes"),
+                            "trace_note": tc.reason}
             return res
         tc.evidence = {**(res.evidence or {}), **(tc.evidence or {}), "independent_reason": res.reason}
         tc.evidence.pop("unverifiable", None)

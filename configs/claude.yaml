@@ -16,9 +16,9 @@ agent:                         # v5 (Claude): docs/SONUCLAR_haiku_dev.md
   change_policy: free          # Haiku dev: strict kapı 15 değişikliği geri aldı, 8'inde planner doğruydu (net -5);
                                # verifier 71 sorunun ~50'sinde "doğrulanamadı" diyor
   auto_diagnose: true          # döngüden önce 'diagnose' (ölçülen bozulmalar + önerilen araç çağrıları) planner'a verilir;
-                               # LLM çağrısı yok. Haiku dev (2 tekrar): %61.3 -> %66.9
+                               # LLM çağrısı yok. Haiku dev (2 tekrar): %61.3 -> %66.9 (h12 temiz tekrar: %65.5)
   verify_draft_stop: true
-  tools_by_category: null      # 15 aracın hepsi
+  tools_by_category: null      # tools/ altındaki HER araç (yeni modül eklenince planner onu hemen görür)
   planner_max_tokens: null     # Claude'da düşünme token'ları max_tokens'a dahil: sınır koyma (llm.max_tokens)
 
 baseline:

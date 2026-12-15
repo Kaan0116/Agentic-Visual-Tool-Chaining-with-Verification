@@ -80,6 +80,16 @@ agent:
                                # planner geçmişine ilk gözlem olarak girer (LLM çağrısı yok). Araç setinde 'diagnose' olmalı
   draft_samples: 1             # >1: taslak için bu kadar bağımsız araçsız bakış (örnek 0 = baseline çağrısı, diğerleri
                                # ayrı önbellek tuzuyla); çoğunluk cevabı taslak olur, oylar planner'a gösterilir
+  effort_routing: off          # on: taslağın güvenine göre emek (agent/confidence.py). high (bağımsız verifier onayı ya da
+                               # oybirliği + second-look onayı) -> erken dur; low (bölünmüş oy, ret) -> derin döngü; diğer -> normal.
+                               # draft_samples > 1 ile anlamlı. off iken davranış bayt düzeyinde eskisiyle aynı
+  routing_agree_share: 1.0     # "uzlaşılmış" sayılacak en yüksek oy payı (1.0 = oybirliği)
+  routing_second_look: true    # bölünmemiş + doğrulanamayan taslakta second look çalıştır
+  routing_deep_max_steps: 8    # low yolunda adım bütçesi
+  routing_deep_min_tool_calls: 2
+  routing_deep_hint: true      # low yolunda planner'a aday cevapları söyle
+  routing_keep_agreed_draft: false  # true: oybirlikli taslaktan farklı planner cevabını geri al (çevrimdışı analiz: zararlı)
+  escalation_model: null       # yalnız low yolunda planner için kullanılacak model (ör. claude-sonnet-5-5)
   change_policy: strict        # strict (v3; eski adı 'verifier'): taslaktan farklı cevap ancak verifier onu onaylarsa (ya da
                                # taslağı reddettiyse) geçer. veto: farklı cevap geçer, yalnızca verifier onu açıkça
                                # reddederse taslak korunur. free: kapı yok (v2). v3 dev: strict net +3 soru, varsayılan kalır;
@@ -110,6 +120,8 @@ verifiers:
     confident: 0.8             # ret için alternatif okumanın en düşük OCR güveni (Hafta 5'te ayarlanacak)
     llm_read: false            # ablation: OCR karar veremezse LLM iki kırpımdan okusun (bağımsızlığı azaltır)
   chart:
+    trace_reject: false        # true: iz çelişkisi cevabı reddetsin (eski davranış; dev: 10 doğru / 29 yanlış ret).
+                               # false: yalnız evidence.trace_votes olarak kaydedilir
     rel_tol: 0.05              # hesaplanan değer ile şık arasındaki göreli tolerans
     pie_abs_pp: 1.0            # pasta payı ölçümünün mutlak hatası (yüzde puanı); bandı genişletir
     axis_err_frac: 0.01        # eksenden okunan değerin hatası, eksen aralığının oranı olarak

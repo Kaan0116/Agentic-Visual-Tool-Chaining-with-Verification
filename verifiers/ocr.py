@@ -1,6 +1,9 @@
 """OCR verifier: aday cevaptaki metin görselde bağımsız olarak okunabiliyor mu?
 
 Yöntem (AID401 planı, Kişi C madde 3):
+  0. (v5) Görsel önce verifier'ın KENDİ teşhisiyle onarılır (verifiers/restore.py: karanlık, tuz-biber, 90/180
+     dönme, ayna). Aşağıdaki adımlar onarılmış görselde çalışır; karar çıkmazsa orijinal görselde yeniden
+     denenir (bkz. OCRVerifier._verify_views). Teşhis trace'e ve adaya bakmaz.
   1. Bölgeler: tüm görsel + ajanın trace'te kırptığı bölgeler (crop/resize adımları geri oynatılarak
      orijinal görsel koordinatına çevrilir).
   2. Dönüşümler: ajanın uyguladığı flip/rotate adımları ve sorudaki ipuçları ("mirrored", "upside
@@ -14,9 +17,11 @@ Yöntem (AID401 planı, Kişi C madde 3):
   4. Karar (sırayla):
        - sorunun işaret ettiği bölgenin (LLM) okuması adayı BİREBİR,
          bütün kelime olarak içeriyorsa                                   -> ok=True
+       - sayısal aday bölgede okunuyor ama bölgede başka sayılar da var     -> unverifiable (v5)
        - aday görselde birebir var ama o bölgede yok (yanlış satır?)      -> unverifiable
        - en az iki GÜVENLİ (>=0.8) okuma adaya benzeyen AYNI farklı
          metinde uyuşuyorsa (ör. "CALORIFS" yerine "CALORIES")             -> ok=False, suggested_answer
+         (alternatif yalnızca benzer karakterlerde farklıysa, 0/O/D gibi   -> unverifiable, v5)
        - yakın ama birebir olmayan okuma (benzerlik >= eşik)             -> unverifiable
        - tek karakterlik cevap birebir bulunsa bile                       -> unverifiable
        - OCR adaya benzeyen hiçbir şey bulamadıysa                        -> unverifiable (ret değil)
@@ -38,6 +43,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import threading
 import time
 import unicodedata
 from collections import Counter, OrderedDict
@@ -51,6 +57,7 @@ from tools._cv import as_bgr, as_gray, odd
 from tools.ocr import join_lines, run_ocr
 from verifiers.base import edit_distance, option_text, unverifiable, verifier_config, verifier_llm
 from verifiers.locate import locate_region
+from verifiers.restore import restore
 
 
 def _verifier_config(name: str) -> dict:
@@ -104,6 +111,34 @@ def alnum_key(s: str) -> str:
     return "".join(ch.lower() for ch in d if ch.isalnum() and not unicodedata.combining(ch))
 
 
+# OCR'ın birbirinden güvenle ayıramadığı benzer karakterler (plaka, seri no): "AB12DK" / "AB120K".
+# Yalnızca bunlarda farklı bir "alternatif" karşı kanıt değildir (dev: doğru plaka bu yüzden reddediliyordu).
+_LOOKALIKE = {"o": "0", "d": "0", "q": "0", "i": "1", "l": "1", "s": "5", "b": "8", "z": "2", "g": "6"}
+
+
+def lookalike_key(s: str) -> str:
+    """alnum_key + benzer karakterler tek sınıfa indirgenmiş: "AB12DK3479" ile "AB120K3479" aynı."""
+    return "".join(_LOOKALIKE.get(ch, ch) for ch in alnum_key(s))
+
+
+_NUMBER_TOKEN = re.compile(r"\d[\d.,]*\d|\d")
+
+
+def other_numbers(candidate: str, texts: list) -> list[str]:
+    """texts içinde adaydan FARKLI sayılar (en az iki rakamlı). Adayın parçası ("020 7150 5309" içindeki
+    "7150") ya da adayı içeren yazım ("4200" için "4200.00") başka sayı sayılmaz."""
+    c = "".join(ch for ch in unicodedata.normalize("NFKC", str(candidate)) if ch.isdigit())
+    out: list[str] = []
+    for text in texts:
+        for m in _NUMBER_TOKEN.finditer(unicodedata.normalize("NFKC", str(text or ""))):
+            d = "".join(ch for ch in m.group(0) if ch.isdigit())
+            if len(d) < 2 or (c and (d in c or (d.startswith(c) and not d[len(c):].strip("0")))):
+                continue
+            if m.group(0) not in out:
+                out.append(m.group(0))
+    return out
+
+
 def _wordch(ch: str) -> bool:
     """Kelime içi karakter (Latin/rakam vb.). CJK yazıda boşluk olmadığından sınır aranmaz."""
     return ch.isalnum() and ord(ch) < 0x2E80
@@ -135,6 +170,14 @@ def clean_candidate(s: str) -> str:
 def is_strict(c: str) -> bool:
     """Sayılar ve çok kısa adaylar için benzerlik anlamsız: birebir eşleşme gerekir."""
     return bool(_STRICT.match(c)) or len(c) <= 3
+
+
+STRICT_ALT_EDITS = 0.3  # sayısal adayda alternatif en fazla bu oranda karakterde farklı olabilir (en az 1 karakter)
+
+
+def _edits(a: str, b: str) -> int:
+    """Boşluk ve binlik ayırıcı hariç karakter düzeyinde edit-distance."""
+    return edit_distance(compact(a)[0].replace(",", ""), compact(b)[0].replace(",", ""))
 
 
 MAX_FUZZY_LEN = 80      # bundan uzun adaylarda pencere taraması yapılmaz (karesel maliyet)
@@ -179,19 +222,22 @@ def best_window(candidate: str, text: str) -> tuple[float, str]:
 # ---------------------------------------------------------------- OCR önbelleği
 _OCR_CACHE: "OrderedDict[tuple, list]" = OrderedDict()
 _OCR_CACHE_MAX = 64
+_OCR_CACHE_LOCK = threading.Lock()  # paralel koşuda (agent.run --workers) aynı anda move_to_end/popitem olmasın
 
 
 def _cached_ocr(img: np.ndarray, min_conf: float) -> list:
     """Loop aynı item'ı her retten sonra yeniden doğrular; aynı piksellerin OCR'ı tekrarlanmasın."""
     key = (img.shape, str(img.dtype), hashlib.blake2b(np.ascontiguousarray(img).tobytes(), digest_size=16).digest(),
            float(min_conf))
-    if key in _OCR_CACHE:
-        _OCR_CACHE.move_to_end(key)
-        return [dict(l) for l in _OCR_CACHE[key]]
+    with _OCR_CACHE_LOCK:
+        if key in _OCR_CACHE:
+            _OCR_CACHE.move_to_end(key)
+            return [dict(l) for l in _OCR_CACHE[key]]
     lines = run_ocr(img, min_conf=min_conf)
-    _OCR_CACHE[key] = [dict(l) for l in lines]
-    while len(_OCR_CACHE) > _OCR_CACHE_MAX:
-        _OCR_CACHE.popitem(last=False)
+    with _OCR_CACHE_LOCK:
+        _OCR_CACHE[key] = [dict(l) for l in lines]
+        while len(_OCR_CACHE) > _OCR_CACHE_MAX:
+            _OCR_CACHE.popitem(last=False)
     return lines
 
 
@@ -312,7 +358,7 @@ class OCRVerifier(Verifier):
 
     def __init__(self, text_threshold: float = 0.8, alt_threshold: float = 0.5, min_conf: float = 0.3,
                  confident: Optional[float] = None, use_llm_region: Optional[bool] = None, llm=None,
-                 use_llm_read: Optional[bool] = None):
+                 use_llm_read: Optional[bool] = None, use_restore: Optional[bool] = None):
         vcfg = _verifier_config("ocr")
         self.text_threshold = text_threshold  # uzun metinlerde destek için gereken benzerlik
         self.alt_threshold = alt_threshold    # bundan benzer farklı metin "alternatif" sayılır
@@ -326,6 +372,9 @@ class OCRVerifier(Verifier):
         self.use_llm_region = bool(use_llm_region if use_llm_region is not None else vcfg.get("llm_region", True))
         # Ablation: OCR karar veremezse LLM'e iki kırpımdan okut (config: verifiers.ocr.llm_read, varsayılan kapalı)
         self.use_llm_read = bool(use_llm_read if use_llm_read is not None else vcfg.get("llm_read", False))
+        # Okumadan önce görseli kendi teşhisiyle onar (karanlık, gürültü, dönme, ayna; verifiers/restore.py).
+        # config: verifiers.ocr.restore, varsayılan açık
+        self.use_restore = bool(use_restore if use_restore is not None else vcfg.get("restore", True))
         self._llm = llm
 
     def _get_llm(self):
@@ -373,6 +422,16 @@ class OCRVerifier(Verifier):
         return self._read_jobs(jobs)
 
     @staticmethod
+    def _region_texts(reads: list, box: Optional[list]) -> list[str]:
+        """Sorunun işaret ettiği bölgede okunan tüm metinler: bölge kesitinin okumaları + tüm görsel okumasında
+        kutusu bölgenin içinde kalan satırlar."""
+        out = [r.get("text", "") for r in reads if str(r.get("region", "")).startswith("llm")]
+        if box:
+            out += [t for r in reads if r.get("region") == "full" for t, bb in r.get("_all_boxes", [])
+                    if _inside(bb, box)]
+        return [t for t in out if t]
+
+    @staticmethod
     def _match_conf(cand: str, lines: list) -> float:
         """Adaya en çok benzeyen OCR satırının güveni (çok satırlı adaylarda en iyi tek satır)."""
         best_sim, conf = -1.0, 0.0
@@ -383,9 +442,43 @@ class OCRVerifier(Verifier):
         return conf
 
     def verify(self, item: Item, image: np.ndarray, candidate: str, trace: list) -> VerifyResult:
-        res = self._verify_ocr(item, image, candidate, trace)
+        res = self._verify_views(item, image, candidate, trace)
         if self.use_llm_read and res.evidence.get("unverifiable"):
             return self._verify_llm_read(item, image, candidate, res)
+        return res
+
+    def _verify_views(self, item: Item, image: np.ndarray, candidate: str, trace: list) -> VerifyResult:
+        """Önce ONARILMIŞ görselde doğrula (verifier'ın kendi teşhisi: pozlama, gürültü, dönme, ayna); karar
+        çıkmazsa orijinal görselde eski yolla dene. Bölge (LLM) bir kez, onarılmış görselde sorulur ve orijinale
+        geometrik olarak geri çevrilir (ikinci çağrı yok).
+        Orijinal görünümden gelen RET, görsel döndürülmüş/aynalanmışsa sayılmaz: ters yazının güvenli ama
+        yanlış okunması karşı kanıt değildir."""
+        view = restore(image) if self.use_restore else None
+        if view is None or not view.changed:
+            return self._verify_ocr(item, image, candidate, trace)
+        # geometri değiştiyse trace'teki kırpım kutuları ve ajanın rotate adımları bu görünümde geçersiz
+        res = self._verify_ocr(item, view.image, candidate, [] if view.geometric else trace)
+        res.evidence["view"] = f"restored ({view.describe()})"
+        res.evidence["restore"] = {"steps": list(view.steps), "flip": view.flip, "angle": view.angle}
+        if res.ok or not res.evidence.get("unverifiable"):
+            if res.ok:
+                res.reason += f" [after the verifier's own image restoration: {view.describe()}]"
+            return res
+        region = None
+        info = res.evidence.get("llm_region")
+        if isinstance(info, dict):
+            H, W = image.shape[:2]
+            box = view.to_original_box(info["box"], W, H) if info.get("box") else None
+            if box is not None and (box[2] - box[0] < 4 or box[3] - box[1] < 4):
+                box = None
+            region = (box, {**info, "box": box, "mapped_from_restored_view": True})
+        alt = self._verify_ocr(item, image, candidate, trace, region=region)
+        decided = alt.ok or not alt.evidence.get("unverifiable")
+        if decided and (alt.ok or not view.geometric):
+            alt.evidence["view"] = "original"
+            alt.evidence["restore"] = res.evidence["restore"]
+            return alt
+        res.evidence["original_view_reason"] = alt.reason
         return res
 
     def _verify_llm_read(self, item: Item, image: np.ndarray, candidate: str, base: VerifyResult) -> VerifyResult:
@@ -431,7 +524,9 @@ class OCRVerifier(Verifier):
         return VerifyResult(ok=False, evidence=ev, suggested_answer=agreed,
                             reason=f"two LLM readings of the region both give {agreed!r}, not {cand!r}")
 
-    def _verify_ocr(self, item: Item, image: np.ndarray, candidate: str, trace: list) -> VerifyResult:
+    def _verify_ocr(self, item: Item, image: np.ndarray, candidate: str, trace: list,
+                    region: Optional[tuple] = None) -> VerifyResult:
+        """region: önceden bulunmuş (kutu ya da None, kanıt) çifti; verilirse LLM'e yeniden sorulmaz."""
         t0 = time.perf_counter()
         cand = clean_candidate(option_text(candidate, item))
         if not compact(cand)[0]:
@@ -450,17 +545,23 @@ class OCRVerifier(Verifier):
 
         reads = score(self.readings(item, image, trace))
         llm_info = None
+        region_ok = False  # sorunun işaret ettiği bölge biliniyor mu (LLM kutusu var ve görselin yarısından küçük)
+        region_box = None
         if self.use_llm_region:
             # Metnin görselde BİR YERDE geçmesi cevap olduğunu göstermez (yanlış satırı okumak tipik hata;
             # görseldeki başka bir satır 28 denemenin 9'unda onaylanıyordu). Onay için metin, sorunun işaret
             # ettiği bölgede de okunmalı: LLM'e SORUYA göre bölge sor (aday cevap verilmez), o bölgeyi oku.
-            box, llm_info = locate_region(self._get_llm(), image, item.question, what="text",
-                                          tag="verifier_ocr_region")
+            if region is not None:
+                box, llm_info = region
+            else:
+                box, llm_info = locate_region(self._get_llm(), image, item.question, what="text",
+                                              tag="verifier_ocr_region")
             if box is not None:
                 H, W = image.shape[:2]
                 frac = (box[2] - box[0]) * (box[3] - box[1]) / max(1, W * H)
                 local = score(self.readings(item, image, trace, box=box))
                 if frac <= MAX_REGION_FRAC:  # görselin yarısından büyük "bölge" bir yer göstermez
+                    region_ok, region_box = True, box
                     for r in local:
                         r["localized"] = True
                     # bölge kesiti okunamasa da (küçük kırpım, kenar payı) tüm görselde bulunan eşleşmenin
@@ -491,6 +592,15 @@ class OCRVerifier(Verifier):
             if others:
                 return unverifiable(f"{cand!r} is in the region the question refers to, but that region holds other "
                                     f"text lines too and the question asks for a specific row/line", **evidence)
+        if located and _STRICT.match(compact(cand)[0]):
+            # Sayısal cevap: bölgede BAŞKA sayılar da varsa (besin tablosu, fiş, çizelge) adayın orada okunması
+            # onun sorulan değer olduğunu göstermez (dev: kalori sorusunda aynı sütundaki "30 g" onaylandı).
+            others = other_numbers(cand, self._region_texts(reads, (llm_info or {}).get("box")))
+            if others:
+                evidence["other_numbers_in_region"] = others[:8]
+                return unverifiable(f"{cand!r} is in the region the question refers to, but that region also holds "
+                                    f"other numbers ({', '.join(others[:4])}), so it may not be the asked value",
+                                    **evidence)
         if located:
             return VerifyResult(ok=True, evidence=evidence,
                                 reason=f"the verifier's own OCR reads {cand!r} as a whole word in the region the "
@@ -511,6 +621,28 @@ class OCRVerifier(Verifier):
             if n >= 2:
                 shown = next(r["match"] for r in reads if compact(r["match"])[0] == alt_key)
                 evidence["alternative"] = shown
+                agree = [r for r in reads if compact(r["match"])[0] == alt_key]
+                n_chars = len(compact(cand)[0].replace(",", ""))
+                if strict and _edits(cand, shown) > max(1, round(STRICT_ALT_EDITS * n_chars)):
+                    # sayılarda çok karakteri farklı bir "alternatif" büyük olasılıkla aynı sayının yanlış okunması
+                    # değil, görseldeki BAŞKA bir sayıdır (fişteki başka tutar): karşı kanıt değil
+                    return unverifiable(f"OCR reads {shown!r}, too different from {cand!r} to be a misreading of the "
+                                        f"same number; it may be another number in the image", **evidence)
+                def in_region(r):  # bölge kesitinin okuması, ya da tüm görsel okumasında bölgenin içindeki satır
+                    if str(r.get("region", "")).startswith("llm"):
+                        return True
+                    return any(_inside(bb, region_box) for t, bb in r.get("_all_boxes", [])
+                               if compact(best_window(cand, t)[1])[0] == alt_key)
+
+                if region_ok and not any(in_region(r) for r in agree):
+                    # onay kuralının simetriği: görselin başka yerindeki benzer metin cevabı çürütmez
+                    return unverifiable(f"OCR reads {shown!r} in the image, but not in the region the question "
+                                        f"refers to, so it may be different text", **evidence)
+                if lookalike_key(shown) == lookalike_key(cand):
+                    # yalnızca OCR'ın karıştırdığı benzer karakterlerde (0/O/D, 1/I/l, 5/S, 8/B...) fark var
+                    return unverifiable(f"OCR reads {shown!r}, which differs from {cand!r} only in look-alike "
+                                        f"characters (0/O/D, 1/I/l, 5/S, 8/B, 2/Z, 6/G) that OCR cannot tell apart",
+                                        **evidence)
                 return VerifyResult(
                     ok=False, evidence=evidence, suggested_answer=shown,
                     reason=(f"{n} confident OCR readings (separate preprocessings/regions) show {shown!r} where the answer is {cand!r}; "

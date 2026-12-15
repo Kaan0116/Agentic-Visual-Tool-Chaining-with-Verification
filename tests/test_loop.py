@@ -294,3 +294,182 @@ def test_gold_and_reference_toolchain_hidden_from_verifier(tmp_path):
     it.meta["gt_toolchain"] = ["Crop", "Flip"]
     agent.run(it)
     assert seen["answer"] == "" and "gt_toolchain" not in seen["meta"]
+
+
+# ---------------------------------------------------------------- çabanın belirsizliğe göre yönlendirilmesi
+SIX = json.dumps({"thought": "six", "answer": "6"})
+
+
+class _Unv:
+    category = "counting"
+
+    def __init__(self):
+        self.calls = 0
+
+    def verify(self, item, image, candidate, trace):
+        from common.types import VerifyResult
+        self.calls += 1
+        return VerifyResult(ok=False, reason="cannot check", evidence={"unverifiable": True})
+
+
+def _routing_agent(tmp_path, responses, verifier, samples=3, **cfg):
+    agent, resp = _agent(tmp_path, responses, verifier, draft_first=True, draft_samples=samples,
+                         change_policy="free", min_tool_calls=1, **cfg)
+    agent._sample_llms = {1: agent.llm, 2: agent.llm}  # mock: aynı sıralı cevaplayıcı
+    return agent, resp
+
+
+def _fake_second_look(decision, readings=("7", "7")):
+    from common.types import VerifyResult
+    calls = []
+
+    def fn(hidden, original, draft, vr):
+        calls.append(draft)
+        info = {"decision": decision, "readings": [{"raw": r, "canonical": r} for r in readings]}
+        if decision == "accept":
+            return VerifyResult(ok=True, reason="second look agrees", evidence={"source": "second_look"}), info
+        return vr, info
+    return fn, calls
+
+
+def test_routing_off_records_confidence_only(tmp_path):
+    agent, resp = _routing_agent(tmp_path, [SIX, DRAFT, DRAFT, CALL_COUNT, {"action": "answer", "answer": "7"}],
+                                 _Unv())
+    r = agent.run(make_item(tmp_path))
+    assert r.meta["confidence"]["level"] == "low" and r.meta["confidence"]["candidates"] == {"6": 1, "7": 2}
+    assert r.meta["effort"] is None and r.meta["max_steps"] == 6
+    assert not any("UNCERTAIN" in p[1] for p in resp.prompts)
+    # taslaksız koşuda güven yok
+    agent2, _ = _agent(tmp_path / "b", [CALL_COUNT, {"action": "answer", "answer": "7"}], None)
+    assert agent2.run(make_item(tmp_path / "b")).meta["confidence"] is None
+
+
+def test_routing_split_votes_go_deep(tmp_path):
+    """Bölünmüş oylar -> derin yol: daha çok adım, en az 2 araç, adayları sayan ipucu; second look çağrılmaz."""
+    agent, resp = _routing_agent(tmp_path, [SIX, DRAFT, DRAFT, CALL_COUNT, {"action": "answer", "answer": "7"},
+                                            CROP, {"action": "answer", "answer": "7"}], _Unv(),
+                                 effort_routing="on")
+    agent._second_look_draft, sl_calls = _fake_second_look("accept")
+    r = agent.run(make_item(tmp_path))
+    assert sl_calls == []
+    assert r.meta["effort"] == {"route": "deep", "max_steps": 8, "min_tool_calls": 2, "planner_model": "mock-vlm",
+                                "second_look": None}
+    assert r.meta["max_steps"] == 6 and r.meta["min_tool_calls"] == 1  # yapılandırılan değerler aynen
+    assert "UNCERTAIN question: the 3 independent direct looks DISAGREE ('7' x2, '6' x1)" in resp.prompts[3][1]
+    # tek araçtan sonraki cevap erken sayıldı (derin yolda asgari 2 araç)
+    assert [s.tool for s in r.steps] == ["draft", "count_blobs", "answer", "crop", "answer"]
+    assert r.steps[2].error == "premature_answer" and r.final_answer == "7"
+
+
+def test_routing_agreed_draft_second_look_accept_stops(tmp_path):
+    agent, resp = _routing_agent(tmp_path, [DRAFT, DRAFT, DRAFT, CALL_COUNT], _Unv(), effort_routing="on")
+    agent._second_look_draft, sl_calls = _fake_second_look("accept")
+    r = agent.run(make_item(tmp_path))
+    assert sl_calls == ["7"] and r.stopped_by == "verified" and r.final_answer == "7"
+    assert len(resp.prompts) == 3  # yalnız 3 taslak bakışı; planner yok
+    assert r.meta["confidence"]["level"] == "high" and r.meta["effort"]["route"] == "stop"
+    assert r.meta["effort"]["second_look"] == "accept" and r.steps[0].data["second_look"]["decision"] == "accept"
+    assert r.steps[0].verifier.ok
+
+
+def test_routing_agreed_draft_second_look_disagrees_goes_deep(tmp_path):
+    agent, resp = _routing_agent(tmp_path, [DRAFT, DRAFT, DRAFT, CALL_COUNT, CROP,
+                                            {"action": "answer", "answer": "8"}], _Unv(), effort_routing="on")
+    agent._second_look_draft, _ = _fake_second_look("reject", readings=("8", "8"))
+    r = agent.run(make_item(tmp_path))
+    assert r.meta["confidence"]["level"] == "low" and r.meta["effort"]["route"] == "deep"
+    # aynı modelin reti bağımsız ret sayılmaz: taslak 'rejected' olmaz, planner'a REJECTED gösterilmez
+    assert not r.steps[0].verifier.ok and r.steps[0].verifier.evidence.get("unverifiable")
+    assert "re-readings of the image gave '8', '8'" in resp.prompts[3][1] and "REJECTED" not in resp.prompts[3][1]
+    assert r.final_answer == "8"
+
+
+def test_routing_agreed_unchecked_draft_takes_normal_loop(tmp_path):
+    agent, resp = _routing_agent(tmp_path, [DRAFT, DRAFT, DRAFT, CALL_COUNT, {"action": "answer", "answer": "7"}],
+                                 _Unv(), effort_routing="on", routing_second_look=False)
+    r = agent.run(make_item(tmp_path))
+    assert r.meta["confidence"]["level"] == "medium"
+    assert r.meta["effort"]["route"] == "normal" and r.meta["effort"]["max_steps"] == 6
+    assert not any("UNCERTAIN" in p[1] for p in resp.prompts)
+
+
+def test_routing_same_model_accept_without_votes_does_not_stop(tmp_path):
+    """Tek bakış + second look onayı: oy birliği bilinmiyor -> erken durma yok, planner araçla kontrol eder."""
+    agent, resp = _routing_agent(tmp_path, [DRAFT, CALL_COUNT, {"action": "answer", "answer": "7"}], _Unv(),
+                                 samples=1, effort_routing="on")
+    agent._second_look_draft, _ = _fake_second_look("accept")
+    r = agent.run(make_item(tmp_path))
+    assert r.meta["confidence"]["level"] == "medium" and r.meta["effort"]["route"] == "normal"
+    assert "accepted only by a re-reading with the same model" in resp.prompts[1][1]
+    assert [s.tool for s in r.steps] == ["draft", "count_blobs", "answer"] and r.stopped_by == "verified"
+
+
+def test_routing_independent_accept_stops_even_with_split_votes(tmp_path):
+    agent, resp = _routing_agent(tmp_path, [SIX, DRAFT, DRAFT], _AcceptSeven(), effort_routing="on")
+    agent._second_look_draft, sl_calls = _fake_second_look("accept")
+    r = agent.run(make_item(tmp_path))
+    assert sl_calls == [] and r.stopped_by == "verified" and len(resp.prompts) == 3
+    assert r.meta["confidence"]["level"] == "high" and r.meta["confidence"]["verifier_source"] == "independent"
+
+
+def test_routing_rejected_draft_goes_deep(tmp_path):
+    agent, resp = _routing_agent(tmp_path, [SIX, SIX, SIX, CALL_COUNT, CROP, {"action": "answer", "answer": "7"}],
+                                 MockCountVerifier(), effort_routing="on")
+    r = agent.run(make_item(tmp_path))
+    assert r.meta["confidence"]["level"] == "low" and r.meta["effort"]["route"] == "deep"
+    assert "the draft '6' was rejected" in resp.prompts[3][1] and r.final_answer == "7"
+
+
+def test_routing_escalation_model_used_only_on_deep_route(tmp_path):
+    from agent.planner import Planner
+    agent, resp = _routing_agent(tmp_path, [SIX, DRAFT, DRAFT], _Unv(), effort_routing="on",
+                                 escalation_model="big-vlm")
+    esc_llm, esc_resp = mock_llm([CALL_COUNT, CROP, {"action": "answer", "answer": "7"}], tmp_path)
+    agent._escalation_planner = Planner(esc_llm)
+    r = agent.run(make_item(tmp_path))
+    assert len(resp.prompts) == 3 and len(esc_resp.prompts) == 3  # taslaklar ana modelde, planner güçlüde
+    assert r.meta["effort"]["route"] == "deep" and r.meta["effort"]["planner_model"] == "mock-vlm"
+    assert r.final_answer == "7" and r.n_calls == 6  # kullanım sayacı iki LLM'i de sayar
+    # güvenli (normal) yolda ana planner
+    agent2, resp2 = _routing_agent(tmp_path / "b", [DRAFT, DRAFT, DRAFT, CALL_COUNT,
+                                                    {"action": "answer", "answer": "7"}], _Unv(),
+                                   effort_routing="on", routing_second_look=False, escalation_model="big-vlm")
+    esc2, esc_resp2 = mock_llm(["garbage"], tmp_path / "b")
+    agent2._escalation_planner = Planner(esc2)
+    r2 = agent2.run(make_item(tmp_path / "b"))
+    assert esc_resp2.prompts == [] and r2.meta["effort"]["route"] == "normal"
+
+
+def test_deep_planner_builds_separate_llm(tmp_path):
+    agent, _ = _routing_agent(tmp_path, [DRAFT], _Unv(), effort_routing="on", escalation_model="mock-big")
+    agent.config = {**agent.config, "llm": {"provider": "mock", "model": "mock"}}
+    p = agent._deep_planner()
+    assert p is not agent.planner and p.llm.model == "mock-big" and agent._deep_planner() is p
+    agent.escalation_model = None
+    assert agent._deep_planner() is agent.planner
+
+
+def test_routing_keep_agreed_draft_rule(tmp_path):
+    responses = [DRAFT, DRAFT, DRAFT, CALL_COUNT, {"action": "answer", "answer": "9"}]
+    agent, _ = _routing_agent(tmp_path, responses, _Unv(), effort_routing="on", routing_second_look=False,
+                              routing_keep_agreed_draft=True)
+    r = agent.run(make_item(tmp_path))
+    assert r.final_answer == "7" and r.meta["final_from"] == "kept_draft" and r.meta["planner_final"] == "9"
+    # kural kapalıyken (varsayılan) planner'ın cevabı geçer
+    agent2, _ = _routing_agent(tmp_path / "b", responses, _Unv(), effort_routing="on", routing_second_look=False)
+    assert agent2.run(make_item(tmp_path / "b")).final_answer == "9"
+    # bölünmüş oylarda kural devreye girmez
+    agent3, _ = _routing_agent(tmp_path / "c", [SIX, DRAFT, DRAFT, CALL_COUNT, CROP,
+                                                {"action": "answer", "answer": "9"}], _Unv(),
+                               effort_routing="on", routing_keep_agreed_draft=True)
+    assert agent3.run(make_item(tmp_path / "c")).final_answer == "9"
+
+
+def test_routing_second_look_wiring_with_real_function(tmp_path):
+    """_second_look_draft verifiers.second_look'u verifier LLM'iyle çağırır (bölge + 2 okuma)."""
+    agent, _ = _routing_agent(tmp_path, [DRAFT, DRAFT, DRAFT], _Unv(), effort_routing="on")
+    sl_llm, sl_resp = mock_llm([{"found": False}, {"answer": "7"}, {"answer": "7"}], tmp_path)
+    agent._sl_llm = sl_llm
+    r = agent.run(make_item(tmp_path))
+    assert len(sl_resp.prompts) == 3 and r.stopped_by == "verified"
+    assert r.meta["confidence"]["second_look"] == "accept" and r.meta["confidence"]["level"] == "high"

@@ -31,6 +31,18 @@ agent.min_tool_calls = k > 0 ise planner en az k başarılı araç çağrısı y
   3. Güvenlik ağı: döngü geçerli bir cevap üretmeden biterse taslak kullanılır (final_from="draft_fallback").
   meta["final_from"]: "draft" | "planner" | "kept_draft" | "draft_fallback" (taslak yoksa "planner").
 
+Belirsizliğe göre çaba (agent.effort_routing, varsayılan off; agent/confidence.py):
+  Taslak güveni oy birliği (draft_samples > 1), verifier kararı ve second look'tan hesaplanır; her koşuda
+  meta["confidence"]'a yazılır (kapalıyken de; LLM çağrısı yok, istemler değişmez). Açıkken:
+  - bölünmemiş ve verifier'ın kontrol edemediği taslağa second look (routing_second_look; aynı VLM, 3 çağrı).
+    Yalnız onayı benimsenir; reti/tutarsızlığı taslağı "rejected" yapmaz, güveni "low"a düşürür.
+  - high   (bağımsız onay ya da oy birliği + second look onayı) -> erken dur (verify_draft_stop gibi)
+  - medium -> normal döngü. Aynı-model onayı tek başına "high" değilse erken durulmaz, planner kontrol eder.
+  - low    -> derin döngü: max_steps >= routing_deep_max_steps, min_tool_calls >= routing_deep_min_tool_calls,
+              adayları sayan ipucu (routing_deep_hint), escalation_model verilmişse planner o modelle.
+  - routing_keep_agreed_draft: oy birliğiyle gelen taslaktan farklı, verifier'ca onaylanmamış cevap geri alınır.
+  meta["effort"]: route, gerçek max_steps/min_tool_calls, planner modeli, second look kararı (kapalıyken None).
+
 Koordinat çerçevesi (agent.coord_frame): "norm1000" (varsayılan config) planner 0-1000 göreli koordinat verir,
 executor piksele çevirir; "pixel" eski davranış (ve yalnız onda _box_frame_fix). Bkz. tools/_frame.py.
 Araç seti (agent.tools_by_category): kategoriye göre planner'a gösterilen/kabul edilen araçlar.
@@ -49,6 +61,7 @@ from typing import Callable, Iterator, Optional
 
 import numpy as np
 
+from agent.confidence import Confidence, deep_hint, estimate, parse_onoff, verdict_kind, vote_signals
 from agent.executor import ToolExecutor
 from agent.planner import Planner
 from agent.trace import TraceWriter, new_run_id
@@ -157,6 +170,23 @@ class Agent:
         # True: döngüden önce 'diagnose' aracı orijinal görselde otomatik çalışır (LLM çağrısı yok); ölçülen
         # bozulmalar ve önerilen araç çağrıları planner'ın geçmişine ilk gözlem olarak girer
         self.auto_diagnose = bool(acfg.get("auto_diagnose", False))
+        # Çabanın belirsizliğe göre yönlendirilmesi (agent/confidence.py). Kapalıyken istemler ve kararlar
+        # birebir eskisi gibi; yalnızca meta["confidence"] (analiz için, LLM çağrısı yok) eklenir.
+        self.effort_routing = parse_onoff(acfg.get("effort_routing", False))
+        self.routing_agree_share = float(acfg.get("routing_agree_share", 1.0))  # 1.0 = oy birliği şart
+        self.routing_second_look = bool(acfg.get("routing_second_look", True))  # bölünmemiş taslağa second look
+        self.routing_deep_max_steps = int(acfg.get("routing_deep_max_steps", 8))
+        self.routing_deep_min_tool_calls = int(acfg.get("routing_deep_min_tool_calls", 2))
+        self.routing_deep_hint = bool(acfg.get("routing_deep_hint", True))
+        # true: oy birliğiyle gelen taslaktan farklı planner cevabı, verifier onu onaylamadıkça geri alınır
+        # (offline what-if'te zararlı çıktı: varsayılan kapalı; ayrı kol olarak ölçmek için)
+        self.routing_keep_agreed_draft = bool(acfg.get("routing_keep_agreed_draft", False))
+        self.escalation_model = acfg.get("escalation_model") or None  # yalnız "deep" yolda planner modeli
+        self._escalation_planner: Optional[Planner] = None
+        self._sl_llm: Optional[LLM] = None
+        if self.effort_routing and self.draft_samples < 2:
+            log.warning("effort_routing açık ama draft_samples=%d: oy birliği sinyali yok, yalnız verifier kararı "
+                        "kullanılır", self.draft_samples)
         self._sample_llms: dict[int, LLM] = {}
         tbc = acfg.get("tools_by_category") or None
         self.tools_by_category: Optional[dict] = dict(tbc) if tbc else None
@@ -195,6 +225,28 @@ class Agent:
             cfg = deep_merge(self.config, {"llm": {"cache_salt": f"{salt or ''}draft{k}"}})
             self._sample_llms[k] = LLM(cfg)
         return self._sample_llms[k]
+
+    def _deep_planner(self) -> Planner:
+        """Belirsiz (low) sorular için planner: agent.escalation_model verilmişse o modelle ayrı LLM örneği."""
+        if not self.escalation_model or self.escalation_model == self.llm.model:
+            return self.planner
+        if self._escalation_planner is None:
+            acfg = self.config.get("agent") or {}
+            llm = LLM(deep_merge(self.config, {"llm": {"model": self.escalation_model}}))
+            self._escalation_planner = Planner(
+                llm, max_obs_chars=acfg.get("max_obs_chars", 800), max_tokens=acfg.get("planner_max_tokens"),
+                show_step_budget=bool(acfg.get("show_step_budget", False)), coord_frame=self.coord_frame,
+                max_image_side=(self.config.get("llm") or {}).get("max_image_side"))
+        return self._escalation_planner
+
+    def _second_look_draft(self, hidden: Item, original: np.ndarray, draft: str,
+                           vr: VerifyResult) -> tuple[VerifyResult, dict]:
+        """Taslağa second look (aynı VLM, cevabı görmeden 2 okuma). -> (karar, bilgi); hata fırlatmaz."""
+        from verifiers.second_look import second_look
+        if self._sl_llm is None:
+            from verifiers.base import verifier_llm
+            self._sl_llm = verifier_llm()
+        return second_look(hidden, original, draft, self._sl_llm, vr)
 
     def _draft(self, hidden: Item, original: np.ndarray, steps: list) -> Iterator[AgentEvent]:
         """Araçsız ilk bakış (baseline ile aynı çağrı). Taslak cevabı döndürür (generator return), yoksa None.
@@ -274,15 +326,37 @@ class Agent:
 
         draft: Optional[str] = None
         accepted: set[str] = set()
-        max_steps_cfg = max_steps
+        max_steps_cfg, min_tools_cfg = max_steps, min_tools
+        conf: Optional[Confidence] = None  # taslak güveni (yalnız draft_first iken)
+        route: Optional[str] = None  # effort_routing açıkken: "stop" | "normal" | "deep"
+        planner = self.planner
         with track_usage() as usage:
             if self.draft_first:
                 draft = yield from self._draft(hidden, original, steps)
+            draft_step = steps[-1] if (steps and steps[-1].tool == "draft") else None
+            votes = (draft_step.params.get("votes") if draft_step else None) or None
+            sl_info: Optional[dict] = None
             if draft is not None:
                 candidate = draft
                 vr = self._safe_verify(verifier, hidden, original, draft, steps, item.id) if verifier else None
+                if (self.effort_routing and self.routing_second_look and verdict_kind(vr) == "unverifiable"
+                        and "second_look" not in (vr.evidence or {})  # verifier zaten second look sarmalayıcısı
+                        and vote_signals(votes, self.routing_agree_share)[3] is not False):  # bölünmüş oyda gereksiz
+                    out, sl_info = self._second_look_draft(hidden, original, draft, vr)
+                    draft_step.data["second_look"] = sl_info
+                    if out.ok:
+                        vr = out  # yalnız onay benimsenir: aynı modelin reti bağımsız ret değil, güveni düşürür
                 steps[-1].verifier = vr
-                if vr is not None and vr.ok:
+                conf = estimate(draft, votes, vr, self.routing_agree_share, sl_info)
+                if vr is not None and vr.ok and self.effort_routing and conf.level != "high":
+                    # aynı-model onayı ama bakışlar ayrışıyor (ya da oy yok): erken durma, araçla kontrol
+                    accepted.add(draft)
+                    feedback.append(
+                        f"Your DRAFT answer {draft!r} was accepted only by a re-reading with the same model, which is "
+                        f"NOT an independent check. CHECK it with tools: first fix any degradation, then read the "
+                        f"answer again from the cleaned image. Keep the draft if it agrees; change it if the cleaned "
+                        f"image clearly shows otherwise.")
+                elif vr is not None and vr.ok:
                     accepted.add(draft)
                     stopped_by = "verified"
                     if self.verify_draft_stop:
@@ -306,6 +380,20 @@ class Agent:
                         f"then read the answer again from the cleaned image. Keep the draft if it agrees; change it "
                         f"if the cleaned image clearly shows otherwise. Classical CV counts and areas are often wrong "
                         f"on natural photos: use them only as rough cross-checks. Then answer.")
+            elif self.draft_first:
+                conf = estimate(None, votes, None, self.routing_agree_share)
+            if self.effort_routing and conf is not None:
+                if max_steps == 0:
+                    route = "stop"
+                elif conf.level == "low":
+                    route = "deep"
+                    max_steps = max(max_steps, self.routing_deep_max_steps)
+                    min_tools = max(min_tools, self.routing_deep_min_tool_calls)
+                    planner = self._deep_planner()
+                    if self.routing_deep_hint:
+                        feedback.append(deep_hint(conf, draft, min_tools))
+                else:
+                    route = "normal"
             allowed = self.allowed_tools(item.category)
             specs = self.executor.specs(allowed)
 
@@ -325,7 +413,7 @@ class Agent:
                 final_step = i == max_steps - 1
                 stopped_by = "max_steps"  # döngüye girildiyse önceki (taslak) durumu geçersiz
                 try:
-                    d = self.planner.decide(
+                    d = planner.decide(
                         hidden, original,
                         working if (self.send_working_image and version != 0) else None,
                         steps, specs, _validate, feedback,
@@ -474,6 +562,10 @@ class Agent:
                 candidate, final_from = draft, "draft_fallback"
             elif verifier is not None and apply_gate(self.change_policy, candidate, draft, accepted, rejected):
                 candidate, final_from, stopped_by = draft, "kept_draft", "kept_draft"
+            elif (self.effort_routing and self.routing_keep_agreed_draft and conf is not None and conf.agreed
+                  and candidate != draft and draft not in rejected and candidate not in accepted):
+                # oy birliğiyle gelen taslak, verifier'ın onaylamadığı farklı cevaba karşı korunur
+                candidate, final_from, stopped_by = draft, "kept_draft", "kept_draft"
             elif candidate == draft:
                 final_from = "draft"
         result = Result(
@@ -481,13 +573,18 @@ class Agent:
             cost_usd=usage.cost_usd, stopped_by=stopped_by,
             meta={"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens,
                   "elapsed_s": round(time.perf_counter() - t_start, 3), "model": self.llm.model,
-                  "provider": self.llm.provider, "max_steps": max_steps_cfg, "use_verifier": use_verifier, "min_tool_calls": min_tools,
+                  "provider": self.llm.provider, "max_steps": max_steps_cfg, "use_verifier": use_verifier, "min_tool_calls": min_tools_cfg,
                   "draft": draft, "final_from": final_from, "change_policy": self.change_policy,
                   "planner_final": planner_final, "verify_draft_stop": self.verify_draft_stop,
                   "coord_frame": self.coord_frame, "tools_allowed": self.allowed_tools(item.category),
                   "n_tool_calls": sum(1 for s in steps if s.tool not in ("answer", "invalid", "error", "draft")
                                       and not s.error and not s.data.get("_auto")),
                   "auto_diagnose": self.auto_diagnose,
+                  "confidence": conf.as_meta() if conf is not None else None,
+                  "effort": ({"route": route, "max_steps": max_steps, "min_tool_calls": min_tools,
+                              "planner_model": planner.llm.model,
+                              "second_look": (sl_info or {}).get("decision") if sl_info else None}
+                             if self.effort_routing else None),
                   "verifier": type(verifier).__name__ if verifier else None,
                   "run_id": self.writer.run_id if self.writer else None})
         if self.writer:

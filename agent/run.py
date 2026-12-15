@@ -49,6 +49,12 @@ def main(argv=None) -> int:
     ap.add_argument("--run-id", default=None)
     ap.add_argument("--provider", default=None, help="config'teki llm.provider'ı ez (ör. mock)")
     ap.add_argument("--model", default=None, help="config'teki llm.model'i ez")
+    ap.add_argument("--draft-samples", type=int, default=None,
+                    help="taslak için bağımsız bakış sayısı (config: agent.draft_samples)")
+    ap.add_argument("--effort-routing", action="store_true",
+                    help="taslak güvenine göre emek yönlendirme (config: agent.effort_routing: on)")
+    ap.add_argument("--escalation-model", default=None,
+                    help="yalnız düşük güvenli sorularda planner modeli (config: agent.escalation_model)")
     ap.add_argument("--cache-salt", default=None,
                     help="tekrar koşusu: LLM önbelleğini bu etiketle ayır (llm.cache_salt); aynı etiketle devam eder")
     ap.add_argument("--workers", type=int, default=1,
@@ -82,6 +88,12 @@ def cli_overrides(args) -> dict:
         agent_over["draft_first"] = False
     if getattr(args, "no_verify_draft_stop", False):
         agent_over["verify_draft_stop"] = False
+    if getattr(args, "draft_samples", None):
+        agent_over["draft_samples"] = args.draft_samples
+    if getattr(args, "effort_routing", False):
+        agent_over["effort_routing"] = "on"
+    if getattr(args, "escalation_model", None):
+        agent_over["escalation_model"] = args.escalation_model
     if agent_over:
         over["agent"] = agent_over
     if getattr(args, "second_look", False):

@@ -126,9 +126,20 @@ def _count_step(i, n, tool="count_components", error=None):
 def test_trace_check_rejects_answer_contradicting_own_tool_count():
     # counting_1'in durumu: bağımsız CV karar veremiyor, ajanın aracı 116 sayıyor (A=117), ajan C diyor
     blank = np.full((200, 200, 3), 255, np.uint8)
-    r = verifier().verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])
+    v = verifier()
+    v.trace_reject = True  # eski davranış (config verifiers.counting.trace_reject)
+    r = v.verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])
     assert outcome(r) == "reject" and r.suggested_answer == "A"
     assert r.evidence["source"] == "trace_consistency" and "independent_reason" in r.evidence
+
+
+def test_trace_contradiction_is_a_note_not_a_reject_by_default():
+    """v5: ajanın kendi araç sayısıyla çelişki ret DEĞİL (Haiku dev: bu retlerin 29/39'u doğru cevabı itti).
+    Karar doğrulanamadı kalır, çelişki kanıta yazılır."""
+    blank = np.full((200, 200, 3), 255, np.uint8)
+    r = verifier().verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])
+    assert outcome(r) == "unverifiable" and r.suggested_answer is None
+    assert r.evidence["trace_votes"] == ["count_components=116->A"] and "contradicts" in r.evidence["trace_note"]
 
 
 def test_trace_check_accept_is_off_by_default_and_marks_source_when_on():
@@ -155,11 +166,13 @@ def test_trace_check_stays_unverifiable_when_counts_disagree_or_are_ambiguous():
 
 def test_trace_check_can_be_disabled_and_independent_result_wins():
     blank = np.full((200, 200, 3), 255, np.uint8)
-    r = verifier().verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])
-    assert outcome(r) == "reject"
     v = verifier()
+    v.trace_reject = True
+    r = v.verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])
+    assert outcome(r) == "reject"
     v.trace_check = False
-    assert outcome(v.verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])) == "unverifiable"
+    r = v.verify(item(SCENE_Q, RICE), blank, "C", [_count_step(0, 116)])
+    assert outcome(r) == "unverifiable" and "trace_votes" not in r.evidence
     # bağımsız CV karar verebiliyorsa iz kullanılmaz (test_agent_tool_counts_are_recorded_but_not_used)
     r = verifier().verify(item(options={"A": "12", "B": "20"}), dots(12), "B", [_count_step(0, 20)])
     assert outcome(r) == "reject" and r.suggested_answer == "A" and r.evidence["source"] == "independent_cv"
