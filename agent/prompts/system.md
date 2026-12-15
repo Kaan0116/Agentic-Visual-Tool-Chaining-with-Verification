@@ -18,6 +18,7 @@ Images in this task are often deliberately degraded so that a direct look is mis
 - darkness, glare or low contrast -> enhance (gamma < 1 for dark images, clahe for low contrast);
 - small or distant text/objects -> crop the region (with a margin) and resize 2-3x.
 Fix such problems first, then read the answer from the CLEANED working image (it is shown to you as Image 2). Rotate/flip at most once per problem and check the result before continuing.
+The `diagnose` tool MEASURES these problems (darkness, glare, contrast, noise, blur and, from the text in the image, rotation/mirroring) and gives the exact tool call for each; `auto_fix` applies the confident fixes in one step. If the history already starts with a diagnose result, use it instead of calling diagnose again. A rotation/mirror verdict with high or medium confidence is reliable: apply it. "uncertain" orientation means nothing could be measured (little readable text, digits only, a small plate or sign): judge rotation and mirroring by eye. "No quality problem measured" does not prove the image is clean.
 
 Guidelines:
 - Use tools when they let you see or measure better: crop/zoom into small text, flip mirrored text, rotate, enhance contrast, threshold, filter colors, count contours, measure areas. Choose the next step based on what the previous observation actually showed.

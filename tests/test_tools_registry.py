@@ -6,7 +6,8 @@ from agent.executor import ToolExecutor
 from tools.registry import all_tools, get_tool, tool_specs
 
 EXPECTED = {"crop", "resize", "rotate", "convert_color", "enhance", "filter", "threshold", "color_mask",
-            "morphology", "edge_detect", "count_components", "find_contours", "detect_shapes", "draw", "ocr"}
+            "morphology", "edge_detect", "count_components", "find_contours", "detect_shapes", "draw", "ocr",
+            "diagnose", "check_orientation", "auto_fix"}
 
 
 def test_registry_finds_all_tools():

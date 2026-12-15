@@ -241,6 +241,7 @@ def test_claude_config_v5_behaviour():
     cfg = load_config(resolve_path("configs/claude.yaml"))
     a = cfg["agent"]
     assert a["coord_frame"] == "seen" and a["change_policy"] == "free" and a["verify_draft_stop"] is True
+    assert a["auto_diagnose"] is True
     assert a["tools_by_category"] is None and cfg["verifiers"]["coord_frame"] == "pixel"
     assert cfg["verifiers"]["second_look"] is False and cfg["llm"]["provider"] == "anthropic"
     llm, _ = mock_llm(["{}"])
@@ -267,3 +268,14 @@ def test_loop_analysis_annotation_is_display_only(tmp_path):
     assert "ANNOTATED result of the last analysis tool" in resp.prompts[2][1]
     assert "annotated view only; the working image is unchanged" in resp.prompts[2][1]
     assert "total white area" in r.steps[1].observation_text
+
+
+def test_loop_auto_diagnose_runs_before_planner_without_llm_call(tmp_path):
+    """auto_diagnose: teşhis planner'ın ilk isteminde gözlem olarak durur, LLM çağrısı ve araç hakkı sayılmaz."""
+    crop = {"thought": "zoom", "action": "call_tool", "tool": "crop", "params": {"x1": 0, "y1": 0, "x2": 40, "y2": 30}}
+    agent, resp = _norm_agent(tmp_path, [crop, {"action": "answer", "answer": "7"}], mode="pixel",
+                              auto_diagnose=True, min_tool_calls=1)
+    r = agent.run(make_item(tmp_path))
+    assert [s.tool for s in r.steps] == ["diagnose", "crop", "answer"] and r.steps[0].data["_auto"]
+    assert "action: diagnose" in resp.prompts[0][1] and r.n_calls == 2
+    assert r.meta["n_tool_calls"] == 1 and r.meta["auto_diagnose"] is True

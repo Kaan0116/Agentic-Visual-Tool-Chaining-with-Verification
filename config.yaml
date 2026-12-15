@@ -76,6 +76,8 @@ agent:
   draft_first: true            # v3: önce araçsız bak (baseline ile aynı çağrı), sonra araçlarla doğrula
   annotations_display_only: true  # analiz araçlarının ek açıklamalı görseli planner'a gösterilir ama çalışma görseli
                                # olmaz (false: eski davranış; ikinci sayım renkli ek açıklamayı yeniden eşikliyordu)
+  auto_diagnose: false         # true: döngüden önce 'diagnose' (tools/quality.py) orijinal görselde otomatik çalışır, sonucu
+                               # planner geçmişine ilk gözlem olarak girer (LLM çağrısı yok). Araç setinde 'diagnose' olmalı
   draft_samples: 1             # >1: taslak için bu kadar bağımsız araçsız bakış (örnek 0 = baseline çağrısı, diğerleri
                                # ayrı önbellek tuzuyla); çoğunluk cevabı taslak olur, oylar planner'a gösterilir
   change_policy: strict        # strict (v3; eski adı 'verifier'): taslaktan farklı cevap ancak verifier onu onaylarsa (ya da
@@ -86,9 +88,9 @@ agent:
                                # kontrol edilir (brief'in "en az iki adım" şartı için ölçülebilir)
   tools_by_category:           # v4: planner'a kategoriye göre araç seti (null = 15 aracın hepsi). 8B planner her adımda
                                # tüm şemaları okuyordu; klasik sayım araçları OCR/chart'ta işe yaramıyor
-    ocr: [crop, resize, rotate, enhance, convert_color, threshold, ocr]
-    chart: [crop, resize, rotate, enhance, ocr, draw, color_mask]
-    counting: [crop, resize, enhance, color_mask, threshold, morphology, count_components, find_contours, detect_shapes]
+    ocr: [crop, resize, rotate, enhance, convert_color, threshold, ocr, diagnose, check_orientation, auto_fix]
+    chart: [crop, resize, rotate, enhance, ocr, draw, color_mask, diagnose, check_orientation, auto_fix]
+    counting: [crop, resize, enhance, color_mask, threshold, morphology, count_components, find_contours, detect_shapes, diagnose, auto_fix]
   auto_original_frame: true    # kutu çalışma görselini aşıp orijinale sığıyorsa aracı orijinalde çalıştır (ocr_5:
                                # crop'tan sonra orijinal koordinatlarla ocr çağrısı)
   show_step_budget: false      # true: ara adımlarda "Step i of N". false: yalnız "Step i" -> farklı N'li ablation

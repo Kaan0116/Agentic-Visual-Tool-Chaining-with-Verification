@@ -65,6 +65,9 @@ Seçim ilkeleri:
 | `detect_shapes` | Hough daire veya doğru tespiti | işaretlenmiş şekiller |
 | `draw` | Çizgi, yatay/dikey kılavuz çizgi, dikdörtgen, daire, etiket | işaretlenmiş görsel |
 | `ocr` | RapidOCR: satır metni, güven skoru, kutu (Çince + İngilizce) | yok (çalışma görseli değişmez) |
+| `diagnose` | Ölçülmüş kalite raporu: karanlık / aşırı pozlama, kontrast, tuz-biber ve gren, bulanıklık, boyut, yön; her sorun için uygulanacak araç çağrısı (`tools/quality.py`) | yok (çalışma görseli değişmez) |
+| `check_orientation` | Dik / 90-180-270 dönük / aynalı kararı: bulunan metin satırları 8 yönde yeniden tanınır ve oylanır; kanıt zayıfsa "uncertain" | yok (çalışma görseli değişmez) |
+| `auto_fix` | `diagnose` sonucundaki güvenli düzeltmeleri sırayla uygular (gürültü noktaları, karanlık / düşük kontrast, parlama, güvenliyse yön); uygulanan adımları listeler | temizlenmiş görsel (sorun yoksa aynı görsel) |
 
 ## Sözleşme ve konvansiyonlar
 

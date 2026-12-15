@@ -154,6 +154,9 @@ class Agent:
         # True: analiz araçlarının (count_components, find_contours, detect_shapes) ek açıklamalı görseli yalnız
         # gösterilir, çalışma görseli olmaz. False: eski davranış (ek açıklama çalışma görseli olur)
         self.annotations_display_only = bool(acfg.get("annotations_display_only", True))
+        # True: döngüden önce 'diagnose' aracı orijinal görselde otomatik çalışır (LLM çağrısı yok); ölçülen
+        # bozulmalar ve önerilen araç çağrıları planner'ın geçmişine ilk gözlem olarak girer
+        self.auto_diagnose = bool(acfg.get("auto_diagnose", False))
         self._sample_llms: dict[int, LLM] = {}
         tbc = acfg.get("tools_by_category") or None
         self.tools_by_category: Optional[dict] = dict(tbc) if tbc else None
@@ -309,6 +312,15 @@ class Agent:
             def _validate(name, params, _allowed=allowed):
                 return self.executor.validate(name, params, _allowed)
 
+            if self.auto_diagnose and max_steps > 0 and "diagnose" in self.executor.names(allowed):
+                obs = self.executor.execute("diagnose", {}, original)
+                if not obs.text.startswith("HATA"):
+                    step = Step(-1, "automatic image-quality check before planning (no LLM call)", "diagnose",
+                                {"source": "original"}, _obs_text(obs.text, obs.data),
+                                data={**dict(obs.data or {}), "_auto": True})
+                    steps.append(step)
+                    yield AgentEvent("step", step)
+
             for i in range(max_steps):
                 final_step = i == max_steps - 1
                 stopped_by = "max_steps"  # döngüye girildiyse önceki (taslak) durumu geçersiz
@@ -392,7 +404,8 @@ class Agent:
 
                 # --- cevap
                 cand = d.answer
-                n_tools_ok = sum(1 for s in steps if s.tool not in ("answer", "invalid", "error", "draft") and not s.error)
+                n_tools_ok = sum(1 for s in steps if s.tool not in ("answer", "invalid", "error", "draft")
+                                 and not s.error and not s.data.get("_auto"))  # otomatik teşhis planner'ın aracı sayılmaz
                 if n_tools_ok < min_tools and not final_step:
                     # Araç kullanmadan erken cevap: aday sayılmaz (verifier'a gitmez), planner'a geri bildirim
                     step = Step(i, d.thought, "answer", {"answer": cand},
@@ -473,7 +486,8 @@ class Agent:
                   "planner_final": planner_final, "verify_draft_stop": self.verify_draft_stop,
                   "coord_frame": self.coord_frame, "tools_allowed": self.allowed_tools(item.category),
                   "n_tool_calls": sum(1 for s in steps if s.tool not in ("answer", "invalid", "error", "draft")
-                                      and not s.error),
+                                      and not s.error and not s.data.get("_auto")),
+                  "auto_diagnose": self.auto_diagnose,
                   "verifier": type(verifier).__name__ if verifier else None,
                   "run_id": self.writer.run_id if self.writer else None})
         if self.writer:

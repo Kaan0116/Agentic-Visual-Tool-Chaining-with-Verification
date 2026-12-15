@@ -33,6 +33,9 @@ Bir ajan koşusu (71 soru) ~$0.30 ve 6 paralel işle ~8 dk; baseline ~$0.02.
 
 | h7 ablation: verifier'sız (`--no-verifier`) | 36 / 36 | 47 / 44 | %64.1 | +13.4 pp |
 | h7: `draft_samples: 3` (çoğunluk oylu taslak) | 36 / 36 | 44 / 44 | %62.0 | +11.3 pp |
+| h8: `--second-look` (aynı VLM'le cevabı görmeden 2 okuma) | 36 / 36 | 40 / 44 | %59.2 | +8.5 pp |
+| h9: + `diagnose` / `check_orientation` / `auto_fix` araçları (planner isterse çağırır) | 36 / 36 | 48 / 46 | %66.2 | +15.5 pp |
+| h9: + `auto_diagnose` (teşhis döngüden önce otomatik) | 36 / 36 | 47 / 48 | **%66.9** | **+16.2 pp** |
 
 h0–h5'in mutlak sayıları **iyimser**: h2–h5 promptundaki biçim örneği ("苏州, Suzhou değil") bir dev sorusunun
 (ocr_27) altın cevabıydı. h6'da veri setinde geçmeyen bir örnekle değiştirildi; h6 temiz karşılaştırmadır.
@@ -83,6 +86,18 @@ Chart %53→%70 / %67→%73.
 9. **Çok örnekli taslak (h7):** 3 bağımsız bakışın çoğunluğu taslak doğruluğunu 36 → 37-38/71 yaptı, ajan %62.0
    (tek taslak %61.3), maliyet +%16. Gürültü içinde; varsayılan kapalı (`agent.draft_samples: 1`). Oylar 71 sorunun
    25-28'inde ayrışıyor: belirsizlik sinyali olarak ileride kullanılabilir.
+
+10. **Second look (h8):** kapsam büyüyor (koşu başına ~5 yerine 23-29 onay) ve onaylar %77 doğru (40/52),
+    "doğrulanamadı" kalanlar %41 doğru: iyi bir güven sinyali. Ama doğruluk artmıyor (%59.2): onay hiçbir şeyi
+    düzeltmiyor, 12 yanlış onay araçlar devreye girmeden döngüyü bitiriyor (OCR onayları 5/10). Varsayılan kapalı.
+11. **Görsel kalite araçları (h9, `tools/quality.py`).** `diagnose` karanlık/parlama/kontrast/gürültü/bulanıklığı
+    ve görseldeki metinden dönme/aynalamayı ÖLÇER, her sorun için hazır araç çağrısı verir; `auto_fix` güvenli
+    düzeltmeleri uygular. Yön kararı satır bazında yeniden tanıma farkına dayanır ve emin değilse "uncertain" der:
+    71 dev görseli + 672 yeniden yönlendirilmiş varyantta 0 yanlış iddia; yanlış yönlü 26 dev görselinin 18'i
+    bulundu (ocr_5, ocr_26 gibi okunamayan metinlerde "uncertain"). Eşikler dev'de ayarlandı, ayrı doğrulama yok.
+    `agent.auto_diagnose` teşhisi planner'ın ilk isteminin önüne koyar (LLM çağrısı yok): %66.9. Yalnızca araç
+    olarak sunulduğunda planner 71 sorunun 2-3'ünde çağırdı (%66.2): o koldaki artışın çoğu araçlara
+    bağlanamaz (gürültü ±3 puan, istem metni değişti).
 
 ## Gereksinim denetimi (proje planı + VTC-Bench)
 
