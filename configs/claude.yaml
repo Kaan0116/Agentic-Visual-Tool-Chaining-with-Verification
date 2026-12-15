@@ -18,7 +18,13 @@ agent:                         # v5 (Claude): docs/SONUCLAR_haiku_dev.md
   auto_diagnose: true          # döngüden önce 'diagnose' (ölçülen bozulmalar + önerilen araç çağrıları) planner'a verilir;
                                # LLM çağrısı yok. Haiku dev (2 tekrar): %61.3 -> %66.9 (h12 temiz tekrar: %65.5)
   verify_draft_stop: true
-  tools_by_category: null      # tools/ altındaki HER araç (yeni modül eklenince planner onu hemen görür)
+  tools_by_category:           # ölçülmüş 18 araç, her kategoride aynı. null = tools/ altındaki HER araç: yeni modül ölçülmeden
+                               # planner'a görünür (h11 koşuları bu yüzden geçersiz). Seçmeli, dev'de kazanç göstermeyenler:
+                               # read_chart, count_objects (tools/measure.py), zoom_text (tools/textzoom.py)
+    ocr: &olculmus [auto_fix, check_orientation, color_mask, convert_color, count_components, crop, detect_shapes, diagnose, draw, edge_detect, enhance, filter, find_contours, morphology, ocr, resize, rotate, threshold]
+    chart: *olculmus
+    counting: *olculmus
+    general: *olculmus
   planner_max_tokens: null     # Claude'da düşünme token'ları max_tokens'a dahil: sınır koyma (llm.max_tokens)
 
 baseline:

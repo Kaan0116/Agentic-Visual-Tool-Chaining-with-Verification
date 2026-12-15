@@ -7,7 +7,7 @@ from tools.registry import all_tools, get_tool, tool_specs
 
 EXPECTED = {"crop", "resize", "rotate", "convert_color", "enhance", "filter", "threshold", "color_mask",
             "morphology", "edge_detect", "count_components", "find_contours", "detect_shapes", "draw", "ocr",
-            "diagnose", "check_orientation", "auto_fix"}
+            "diagnose", "check_orientation", "auto_fix", "read_chart", "count_objects", "zoom_text"}
 
 
 def test_registry_finds_all_tools():

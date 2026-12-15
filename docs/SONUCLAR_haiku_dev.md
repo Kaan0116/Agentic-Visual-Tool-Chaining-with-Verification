@@ -32,6 +32,8 @@ Bir ajan koşusu (71 soru) ~$0.30 ve 6 paralel işle ~8 dk; baseline ~$0.02.
 | h6 kontrol kolu: ek açıklama çalışma görseli olur (eski davranış) | 36 / 36 | 40 / 44 | %59.2 | +8.5 pp |
 
 | h7 ablation: verifier'sız (`--no-verifier`) | 36 / 36 | 47 / 44 | %64.1 | +13.4 pp |
+| h13: + `read_chart` / `count_objects` (+ istem, `max_obs_chars: 1400`) | 36 / 36 | 46 / 44 | %63.4 | +12.7 pp |
+| h13: + `zoom_text` (+ istem) | 36 / 36 | 50 / 46 | %67.6 | +16.9 pp (araca bağlanamaz, bkz. 17) |
 | h7: `draft_samples: 3` (çoğunluk oylu taslak) | 36 / 36 | 44 / 44 | %62.0 | +11.3 pp |
 | h8: `--second-look` (aynı VLM'le cevabı görmeden 2 okuma) | 36 / 36 | 40 / 44 | %59.2 | +8.5 pp |
 | h9: + `diagnose` / `check_orientation` / `auto_fix` araçları (planner isterse çağırır) | 36 / 36 | 48 / 46 | %66.2 | +15.5 pp |
@@ -117,6 +119,20 @@ Chart %53→%70 / %67→%73.
     araç modüllerini gördü. h9 koşuları sırasında verifier kodu değişiyordu; h12 bu yüzden donmuş kopyalardan koşuldu.
     h12 kolları ortak LLM önbelleğini paylaşır: aynı istemler h9 ile aynı cevabı verir, yani h12 bağımsız yeni bir
     örneklem değildir. Tüm ayarlar aynı 71 dev sorusunda seçildi; test bölümü çalıştırılmadı.
+
+16. **Ölçüm araçları (h13): kazanç yok.** `read_chart` iki koşuda 25 soruda kullanıldı: 16 doğru, aynı sorular araçsız
+    18 doğru. `count_objects` 16 soruda: 11 doğru, araçsız 10. `count_objects` 26 dev sayım görselinin 24'ünde kendini
+    "UNRELIABLE" ilan ediyor (kalabalık, hayvan, yığın). `read_chart` çok panelli grafiklerde yanıltıcı olabiliyor
+    (chart_67, chart_70) ve grafik verifier'ıyla aynı çıkarıcıyı kullandığı için onayı bağımsız olmaktan çıkarıyor.
+17. **`zoom_text` (h13): toplam %67.6 ama araçtan değil.** Araç 19 soruda kullanıldı: 7 doğru, aynı sorular araçsız 8
+    doğru; artış aracın çağrılmadığı sorulardan (istem değişince oynayan cevaplar). Metni büyütüp okunur kılıyor, ama
+    OCR hatalarının çoğu bulanık/silik metin ya da katı biçim eşleşmesi.
+    Üç araç da kodda durur, varsayılan listede yoktur; `agent.tools_by_category`'ye eklenerek açılır.
+
+18. **Otomatik teşhis yük altında atlanabiliyordu.** Altı koşuda (h9 auto_diagnose, h12 eski/yeni verifier; ikişer tekrar) 71
+    sorunun 2-4'ünde teşhis adımı yok; makine yüklüyken 20 sn araç sınırıyla uyumlu, ama o sırada kaydedilmiyordu.
+    Artık uyarı loglanır ve `meta.auto_diagnose_error`'a yazılır. Teşhisin hiç atlanmadığı son koşu (h14, güncel
+    varsayılan): 47 / 48, aynı doğruluk.
 
 ## Gereksinim denetimi (proje planı + VTC-Bench)
 

@@ -2,6 +2,7 @@
 import json
 
 import cv2
+from common.types import Observation
 import numpy as np
 import pytest
 
@@ -242,7 +243,11 @@ def test_claude_config_v5_behaviour():
     a = cfg["agent"]
     assert a["coord_frame"] == "seen" and a["change_policy"] == "free" and a["verify_draft_stop"] is True
     assert a["auto_diagnose"] is True
-    assert a["tools_by_category"] is None and cfg["verifiers"]["coord_frame"] == "pixel"
+    # ölçülmemiş araç planner'a kendiliğinden görünmesin: liste açık, seçmeli araçlar dışarıda
+    for cat in ("ocr", "chart", "counting", "general"):
+        assert len(a["tools_by_category"][cat]) == 18
+        assert not {"read_chart", "count_objects", "zoom_text"} & set(a["tools_by_category"][cat])
+    assert cfg["verifiers"]["coord_frame"] == "pixel"
     assert cfg["verifiers"]["second_look"] is False and cfg["llm"]["provider"] == "anthropic"
     llm, _ = mock_llm(["{}"])
     system = Planner(llm, coord_frame="seen").system_prompt
@@ -279,3 +284,15 @@ def test_loop_auto_diagnose_runs_before_planner_without_llm_call(tmp_path):
     assert [s.tool for s in r.steps] == ["diagnose", "crop", "answer"] and r.steps[0].data["_auto"]
     assert "action: diagnose" in resp.prompts[0][1] and r.n_calls == 2
     assert r.meta["n_tool_calls"] == 1 and r.meta["auto_diagnose"] is True
+
+
+def test_auto_diagnose_failure_is_recorded_not_silent(tmp_path, monkeypatch):
+    """Teşhis aracı başarısız olursa (ör. süre sınırı) döngü sürer, ama nedeni meta'ya yazılır."""
+    agent, _ = _norm_agent(tmp_path, [{"action": "answer", "answer": "7"}], mode="pixel",
+                           auto_diagnose=True, min_tool_calls=0)
+    real = agent.executor.execute
+    monkeypatch.setattr(agent.executor, "execute", lambda name, *a, **k: Observation(
+        text="HATA: 'diagnose' 20 sn süre sınırını aştı") if name == "diagnose" else real(name, *a, **k))
+    r = agent.run(make_item(tmp_path))
+    assert r.final_answer == "7" and "diagnose" not in [s.tool for s in r.steps]
+    assert "süre sınırı" in r.meta["auto_diagnose_error"]

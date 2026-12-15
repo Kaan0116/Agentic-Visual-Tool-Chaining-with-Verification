@@ -305,6 +305,7 @@ class Agent:
         max_steps = max(1, int(max_steps or self.default_max_steps))
         min_tools = self.min_tool_calls if min_tool_calls is None else max(0, int(min_tool_calls))
         t_start = time.perf_counter()
+        auto_diag_error = None  # otomatik teşhis atlandıysa nedeni (meta)
         original = image if image is not None else load_image(item.image_path)
         # gold cevap ve referans araç zinciri (VTC-Bench_GTToolChain, yalnız analiz için) planner/verifier'a gitmez
         hidden = dataclasses.replace(item, answer="", meta={k: v for k, v in (item.meta or {}).items()
@@ -408,6 +409,9 @@ class Agent:
                                 data={**dict(obs.data or {}), "_auto": True})
                     steps.append(step)
                     yield AgentEvent("step", step)
+                else:  # ör. yüklü makinede araç süre sınırı: planner teşhissiz devam eder, ama iz bırakılır
+                    auto_diag_error = obs.text
+                    log.warning("auto_diagnose atlandı (%s): %s", item.id, obs.text)
 
             for i in range(max_steps):
                 final_step = i == max_steps - 1
@@ -579,7 +583,7 @@ class Agent:
                   "coord_frame": self.coord_frame, "tools_allowed": self.allowed_tools(item.category),
                   "n_tool_calls": sum(1 for s in steps if s.tool not in ("answer", "invalid", "error", "draft")
                                       and not s.error and not s.data.get("_auto")),
-                  "auto_diagnose": self.auto_diagnose,
+                  "auto_diagnose": self.auto_diagnose, "auto_diagnose_error": auto_diag_error,
                   "confidence": conf.as_meta() if conf is not None else None,
                   "effort": ({"route": route, "max_steps": max_steps, "min_tool_calls": min_tools,
                               "planner_model": planner.llm.model,
