@@ -10,9 +10,11 @@ llm:
   max_retries: 5
   max_image_side: 1568
 
-agent:                         # v3 davranışı (Claude piksel çerçevesinde iyi; experiments/coord_frames/FINDINGS.md)
-  coord_frame: pixel
-  change_policy: strict
+agent:                         # v5 (Claude): docs/SONUCLAR_haiku_dev.md
+  coord_frame: seen            # modelin gördüğü (küçültülmüş) görselin pikseli, kod ölçekler: coord_frames deneyinde
+                               # Claude için en iyi kol (C). Küçültülmeyen görsellerde pixel ile aynı
+  change_policy: free          # Haiku dev: strict kapı 15 değişikliği geri aldı, 8'inde planner doğruydu (net -5);
+                               # verifier 71 sorunun ~50'sinde "doğrulanamadı" diyor
   verify_draft_stop: true
   tools_by_category: null      # 15 aracın hepsi
   planner_max_tokens: null     # Claude'da düşünme token'ları max_tokens'a dahil: sınır koyma (llm.max_tokens)

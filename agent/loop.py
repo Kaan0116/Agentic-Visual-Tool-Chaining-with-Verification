@@ -135,10 +135,12 @@ class Agent:
         self.verifier_lookup = verifier_lookup or _default_verifier_lookup
         self.coord_frame = _frame.check_mode(acfg.get("coord_frame", _frame.PIXEL))
         self.executor.coord_frame = self.coord_frame
+        self.executor.max_image_side = (self.config.get("llm") or {}).get("max_image_side")
         self.planner = Planner(self.llm, max_obs_chars=acfg.get("max_obs_chars", 800),
                                max_tokens=acfg.get("planner_max_tokens"),
                                show_step_budget=bool(acfg.get("show_step_budget", False)),
-                               coord_frame=self.coord_frame)
+                               coord_frame=self.coord_frame,
+                               max_image_side=(self.config.get("llm") or {}).get("max_image_side"))
         self.default_max_steps = int(acfg.get("max_steps", 6))
         self.send_working_image = bool(acfg.get("send_working_image", True))
         self.max_repeats = int(acfg.get("max_repeats", 2))
@@ -252,8 +254,10 @@ class Agent:
                 else:
                     feedback.append(
                         f"Your DRAFT answer from a direct look (no tools) is {draft!r}. Your job now is to CHECK it "
-                        f"with tools. Keep the draft unless the tools give clear, consistent evidence against it; "
-                        f"classical CV counts and areas are often wrong on natural photos. Then answer.")
+                        f"with tools: first fix any degradation (rotation, mirroring, noise, darkness, small text), "
+                        f"then read the answer again from the cleaned image. Keep the draft if it agrees; change it "
+                        f"if the cleaned image clearly shows otherwise. Classical CV counts and areas are often wrong "
+                        f"on natural photos: use them only as rough cross-checks. Then answer.")
             allowed = self.allowed_tools(item.category)
             specs = self.executor.specs(allowed)
 

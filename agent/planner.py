@@ -98,9 +98,11 @@ def _truncate(s: str, n: int) -> str:
 
 class Planner:
     def __init__(self, llm: LLM, prompts_dir: Path = PROMPTS_DIR, max_obs_chars: int = 800,
-                 max_tokens: Optional[int] = None, show_step_budget: bool = False, coord_frame: str = _frame.PIXEL):
+                 max_tokens: Optional[int] = None, show_step_budget: bool = False, coord_frame: str = _frame.PIXEL,
+                 max_image_side: Optional[int] = None):
         self.llm = llm
         self.coord_frame = _frame.check_mode(coord_frame)
+        self.max_image_side = max_image_side  # SEEN: listelenen boyutlar modelin gördüğü boyutlardır
         # show_step_budget=False: ara adımlarda "Step i of N" yerine "Step i" yazılır. Böylece farklı N'li
         # koşuların (ablation) son adıma kadarki prompt'ları birebir aynı olur ve disk önbelleğini paylaşır.
         self.show_step_budget = show_step_budget
@@ -153,11 +155,17 @@ class Planner:
     def build_prompt(self, item: Item, original: np.ndarray, working: Optional[np.ndarray],
                      steps: Sequence[Step], tool_specs: Sequence[dict], feedback: Sequence[str],
                      step_no: int, max_steps: int, final_step: bool) -> str:
-        h, w = original.shape[:2]
-        images = f"Image 1 = ORIGINAL image, size {w}x{h} px."
+        def size(img: np.ndarray) -> str:
+            h, w = img.shape[:2]
+            if self.coord_frame == _frame.SEEN:
+                fr = _frame.Frame(_frame.SEEN, w, h, self.max_image_side)
+                sw, sh = fr.seen_size
+                return f"shown to you at {sw}x{sh} px" + (f" (full resolution {w}x{h})" if fr.converted else "")
+            return f"size {w}x{h} px"
+
+        images = f"Image 1 = ORIGINAL image, {size(original)}."
         if working is not None:
-            wh, ww = working.shape[:2]
-            images += f"\nImage 2 = current WORKING image (tools run on it by default), size {ww}x{wh} px."
+            images += f"\nImage 2 = current WORKING image (tools run on it by default), {size(working)}."
         else:
             images += "\nNo working image yet: tools run on the original image."
         if self.coord_frame == _frame.NORM:

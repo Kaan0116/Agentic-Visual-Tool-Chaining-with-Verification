@@ -33,6 +33,33 @@ def test_frame_round_trip_by_kind():
     assert p.to_px(500, "x") == 500 and p.to_norm([1, 2, 3, 4], "box") == [1, 2, 3, 4]
 
 
+def test_seen_frame_scales_only_downscaled_images():
+    f = _frame.Frame("seen", 3136, 1000, 1568)  # gösterilen: 1568x500
+    assert f.converted and f.seen_scale == 0.5 and f.seen_size == (1568, 500)
+    assert f.to_px([100, 50, 300, 250], "box") == [200, 100, 600, 500]
+    assert f.to_norm([200, 100, 600, 500], "box") == [100, 50, 300, 250] and f.to_px(10, "len") == 20
+    small = _frame.Frame("seen", 800, 600, 1568)  # küçültülmüyor: piksel ile aynı
+    assert not small.converted and small.to_px([1, 2, 3, 4], "box") == [1, 2, 3, 4]
+    assert not _frame.Frame("seen", 3000, 3000, None).converted  # sınır yoksa küçültme yok
+
+
+def test_executor_crop_seen_frame():
+    img = np.zeros((1000, 3136, 3), np.uint8)
+    ex = ToolExecutor(list(all_tools().values()), coord_frame="seen", max_image_side=1568)
+    obs = ex.execute("crop", {"x1": 100, "y1": 50, "x2": 300, "y2": 250}, img)
+    assert obs.image.shape[:2] == (400, 400) and obs.data["bbox"] == [200, 100, 600, 500]
+    assert obs.data["view_norm1000"]["bbox"] == [100, 50, 300, 250]  # planner'a gösterilen kopya
+    assert "[100, 50, 300, 250]" in obs.text
+
+
+def test_loop_seen_frame_lists_shown_sizes(tmp_path):
+    agent, resp = _norm_agent(tmp_path, [{"action": "answer", "answer": "7"}], mode="seen")
+    agent.planner.max_image_side = 40  # 80x60 görsel modele 40x30 gösterilir
+    agent.run(make_item(tmp_path))
+    assert "EXACTLY AS YOU SEE IT" in resp.prompts[0][0]
+    assert "shown to you at 40x30 px (full resolution 80x60)" in resp.prompts[0][1]
+
+
 def test_check_mode():
     assert _frame.check_mode(None) == "pixel" and _frame.check_mode("NORM1000") == "norm1000"
     with pytest.raises(ValueError):
@@ -206,26 +233,21 @@ def test_loop_norm1000_disables_box_frame_fix(tmp_path):
     assert r.steps[1].data["bbox"] == [0, 0, 36, 27]  # 40x30 çalışma görselinin %90'ı
 
 
-def test_claude_config_keeps_v3_behaviour():
-    """configs/claude.yaml: pixel çerçeve, strict kapı, onaylı taslakta dur, tüm araçlar; planner promptu v3 ile aynı."""
-    import subprocess
+def test_claude_config_v5_behaviour():
+    """configs/claude.yaml (v5): seen çerçeve, free kapı, onaylı taslakta dur, tüm araçlar; planner promptu
+    bozulmaları (döndürme, ayna, gürültü) önce düzeltmeyi ve metni özgün yazısıyla vermeyi söyler."""
     from agent.planner import Planner
     from common.config import load_config, resolve_path
     cfg = load_config(resolve_path("configs/claude.yaml"))
     a = cfg["agent"]
-    assert a["coord_frame"] == "pixel" and a["change_policy"] == "strict" and a["verify_draft_stop"] is True
+    assert a["coord_frame"] == "seen" and a["change_policy"] == "free" and a["verify_draft_stop"] is True
     assert a["tools_by_category"] is None and cfg["verifiers"]["coord_frame"] == "pixel"
     assert cfg["verifiers"]["second_look"] is False and cfg["llm"]["provider"] == "anthropic"
     llm, _ = mock_llm(["{}"])
-    system = Planner(llm, coord_frame="pixel").system_prompt
-    try:  # v3 sistem promptu (git geçmişi varsa birebir karşılaştır)
-        v3 = subprocess.run(["git", "show", "b986b68:agent/prompts/system.md"], capture_output=True, text=True,
-                            cwd=resolve_path("."), check=True).stdout
-    except Exception:  # noqa: BLE001 - sığ klon
-        v3 = None
-    if v3:
-        assert system == v3
-    assert "Pixel coordinates refer to the image the tool runs on" in system and "{{" not in system
+    system = Planner(llm, coord_frame="seen").system_prompt
+    assert "EXACTLY AS YOU SEE IT" in system and "{{" not in system
+    assert "mirroring" in system and "median" in system and "original script" in system
+    assert "Pixel coordinates refer to the image the tool runs on" in Planner(llm, coord_frame="pixel").system_prompt
     # pixel modunda executor şemaları "frame" işareti dışında aynı
     specs = {s["name"]: s for s in real_executor("pixel").specs()}
     assert specs["crop"]["params_schema"]["properties"]["x1"]["description"] == "left edge, pixels"

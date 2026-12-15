@@ -33,7 +33,8 @@ from typing import Any, Iterator, Optional
 
 PIXEL = "pixel"
 NORM = "norm1000"
-FRAMES = (PIXEL, NORM)
+SEEN = "seen"  # v5 (Claude): modelin GÖRDÜĞÜ (gönderilmeden önce küçültülmüş) görselin pikseli; kod ölçekler
+FRAMES = (PIXEL, NORM, SEEN)
 SCALE = 1000
 VIEW_KEY = "view_norm1000"  # Observation.data içinde planner'a gösterilen dönüştürülmüş kopya
 
@@ -50,10 +51,28 @@ class Frame:
     mode: str
     w: int
     h: int
+    max_side: Optional[int] = None  # SEEN: LLM'e gönderilirken uzun kenarın küçültüldüğü değer (llm.max_image_side)
 
     @property
     def norm(self) -> bool:
         return self.mode == NORM
+
+    @property
+    def converted(self) -> bool:
+        """Planner'ın koordinatları aracın pikselinden farklı mı (dönüşüm gerekir mi)?"""
+        return self.mode == NORM or (self.mode == SEEN and self.seen_scale < 1.0)
+
+    @property
+    def seen_scale(self) -> float:
+        """SEEN: gösterilen boyut / gerçek boyut (common.images.resize_max_side ile aynı kural)."""
+        if self.mode != SEEN or not self.max_side or max(self.w, self.h) <= self.max_side:
+            return 1.0
+        return self.max_side / max(self.w, self.h)
+
+    @property
+    def seen_size(self) -> tuple[int, int]:
+        s = self.seen_scale
+        return (max(1, round(self.w * s)), max(1, round(self.h * s))) if s < 1.0 else (self.w, self.h)
 
     def _size(self, axis: str) -> float:
         return float({"x": self.w, "y": self.h, "len": min(self.w, self.h)}[axis])
@@ -70,8 +89,11 @@ class Frame:
 def _scalar(v: Any, axis: str, frame: Frame, to_px: bool) -> Any:
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return v
-    if not frame.norm:
+    if not frame.converted:
         return v
+    if frame.mode == SEEN:
+        sc = frame.seen_scale
+        return round(v / sc) if to_px else round(v * sc)
     size = max(1.0, frame._size(axis))
     return round(v / SCALE * size) if to_px else round(v / size * SCALE)
 
@@ -113,7 +135,7 @@ def use(frame: Optional[Frame]) -> Iterator[None]:
 
 def _fmt(v: Any, kind: str) -> Any:
     f = current()
-    if f is None or not f.norm:
+    if f is None or not f.converted:
         if isinstance(v, (list, tuple)):
             return [int(round(e)) if isinstance(e, float) else e for e in v]
         return int(round(v)) if isinstance(v, float) else v
@@ -171,7 +193,7 @@ def _kind_for(spec: Any, params: dict) -> Optional[str]:
 
 def params_to_pixels(params: dict, schema: dict, frame: Frame) -> dict:
     """Planner'ın çerçevedeki parametrelerini piksele çevirir. İşaretsiz parametreler aynen kalır."""
-    if not frame.norm:
+    if not frame.converted:
         return dict(params)
     out = dict(params)
     for k, spec in schema_props(schema).items():
@@ -251,6 +273,11 @@ def planner_schema(schema: dict, mode: str) -> dict:
 
 def coord_rule(mode: str) -> str:
     """Planner sistem promptundaki koordinat kuralı."""
+    if check_mode(mode) == SEEN:
+        return ("Pixel coordinates refer to the image the tool runs on EXACTLY AS YOU SEE IT: the sizes listed below "
+                "are the sizes of the images shown to you, so read positions straight off the image you see (origin "
+                "top-left, no rescaling); the tools rescale them. Tool outputs report boxes and points in the same "
+                "shown-image pixels. Areas (min_area, max_area, object areas) are in full-resolution pixels.")
     if check_mode(mode) == NORM:
         return ("Coordinates are 0-1000 RELATIVE to the image the tool runs on, whatever its pixel size: (0,0) is "
                 "the top-left corner and (1000,1000) the bottom-right corner (x along the width, y along the "

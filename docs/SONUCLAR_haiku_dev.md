@@ -1,0 +1,59 @@
+# Haiku 5.5 ile dev bölmesi: v5 değişiklikleri ve gerekçeleri
+
+Dev bölmesi: 71 soru (OCR 15, Counting 26, Chart 30). Model: `claude-haiku-5-5` (planner, baseline, taslak,
+verifier'ların LLM çağrıları), `effort: low`, `--config configs/haiku.yaml` (= `configs/claude.yaml` + Haiku).
+Doğruluk katı kuralla (`eval/normalize.py: answers_match`), judge yok.
+
+**Gürültü:** Claude `temperature`/`seed` kabul etmiyor. Aynı ayarla iki önbelleksiz baseline koşusu 71 sorunun
+19'unda farklı cevap verdi, 7'sinde doğruluk değişti (%47.9 / %52.1). Bu yüzden her kol iki kez koşuldu
+(`--cache-salt r2`: ayrı ama kalıcı önbellek) ve ortalama raporlanıyor; tek koşuda ±4 puanlık fark gürültüdür.
+
+```bash
+H="--config configs/haiku.yaml --split dev"
+python -m baseline.run_baseline $H --run-id h2_dev_baseline --workers 8
+python -m baseline.run_baseline $H --run-id h2_dev_baseline_r2 --cache-salt r2 --workers 8
+python -m agent.run $H --run-id h2_dev_agent --workers 6
+python -m agent.run $H --run-id h2_dev_agent_r2 --cache-salt r2 --workers 6
+python -m eval.run_eval runs/h2_dev_agent --compare runs/h2_dev_baseline
+```
+
+Bir ajan koşusu (71 soru) ~$0.30 ve 6 paralel işle ~8 dk; baseline ~$0.02.
+
+## Sonuçlar (doğru / 71)
+
+| sürüm | baseline (koşu 1 / 2) | ajan (koşu 1 / 2) | ajan ort. | ajan − baseline (ort.) |
+|---|---|---|---|---|
+| h0: v4 kodu, `claude.yaml` (pixel, strict kapı, v3 promptu) | 37 / 34 | 36 / – | %50.7 | −0.7 pp |
+| h1: + bozulma teşhisi promptu, taslağa bağlanmama, `free` kapı | 39 / 36 | 42 / 41 | %58.5 | +5.6 pp |
+| h2: + `seen` çerçeve, cevap biçimi (özgün yazı, basılı birim) | 36 / 42 | 44 / 43 | **%61.3** | **+6.4 pp** |
+
+h2 kategori bazında (koşu 1 / koşu 2, baseline → ajan): OCR %33→%40 / %33→%40, Counting %58→%65 / %65→%58,
+Chart %53→%70 / %67→%73.
+
+## Bulgular ve değişiklikler
+
+1. **Strict kapı Haiku'da zararlı.** h0'da kapı 15 cevabı geri aldı: 8'inde planner doğru / taslak yanlış, 3'ünde
+   tersi (net −5 soru). Verifier 71 sorunun 50'sinde "doğrulanamadı" diyor; kapı fiilen "taslağı koru" demek.
+   Örnek: chart_46'da planner ayna grafiği çevirip doğru cevabı (A) buldu, kapı yanlış taslağa (C) döndü.
+   → `configs/claude.yaml: change_policy: free`.
+2. **Görseller kasıtlı bozulmuş.** VTC-Bench görselleri döndürülmüş (chart_18, chart_41), aynalanmış (ocr_5 plakası,
+   chart_46), tuz-biber gürültülü (ocr_12, ocr_20), karanlık (counting_12). Taslak bu bozulmalara takılıyor;
+   eski prompt planner'a "taslağı açık kanıt olmadıkça koru" diyordu, planner göstermelik bir crop yapıp taslağı
+   tekrarlıyordu. → Sistem promptuna bozulma kontrol listesi (döndürme → rotate, ayna → flip, gürültü → median,
+   karanlık → gamma/clahe, küçük → crop+resize; temizlenmiş görselden oku), taslak "tek hızlı bakış, temiz
+   görselde yeniden türet" diye çerçevelendi. Ör. ocr_20: median filtre sonrası 93,000 → 63,000.
+3. **Cevap biçimi.** ocr_27'de planner düşüncesinde 苏州 yazıp cevaba "Suzhou" yazdı; ocr_24'te basılı "1573 kJ"yi
+   kcal'e çevirdi. → Planner ve baseline promptlarına: metni özgün yazısıyla, değeri basılı birimiyle ver
+   (çevirme, dönüştürme yok). Baseline da aynı kuralı görür (taslak = baseline çağrısı).
+4. **Koordinat çerçevesi.** Haiku 1568 px'e küçültülmüş görseli görüp orijinal pikselde kutu vermek zorundaydı;
+   ocr_10'da (3840x2880) planner "önceki kırpmam ekran koordinatıydı" deyip ikinci kez kırptı. Koordinat deneyinde
+   Claude için en iyi kol C idi (gördüğü görselin pikseli, kod ölçekler; `experiments/coord_frames/FINDINGS.md`).
+   → Yeni çerçeve `agent.coord_frame: seen` (`tools/_frame.py`): planner gördüğü boyutları görür, executor
+   ölçekler. Küçültülmeyen görsellerde `pixel` ile aynı. Dev'de 71 görselin 17'si 1568 px'ten büyük.
+
+## Açık kalanlar
+
+- **Counting:** planner'ın taslağı değiştirdiği sayım sorularında 4 koşu toplamı 15 düzelme / 13 bozulma; klasik
+  CV sayımları (kuşlar: aynı görselde 163–194) seçenek aralığından (~%7) daha gürültülü.
+- **OCR:** kalan hatalar çoğunlukla okunamayan metin (ocr_12 gürültülü rakam, ocr_13 el yazısı Çince) ya da
+  kuralın kabul etmediği biçim (ocr_20 "63,000.00" vs "63000"; judge bunu doğru sayar).

@@ -123,7 +123,7 @@ def _coerce(v, typ):
 
 class ToolExecutor:
     def __init__(self, tools: Optional[Iterable[Tool]] = None, timeout_s: float = 20.0,
-                 coord_frame: str = _frame.PIXEL):
+                 coord_frame: str = _frame.PIXEL, max_image_side: Optional[int] = None):
         tools = discover_tools() if tools is None else list(tools)
         self.registry: dict[str, Tool] = {}
         for t in tools:
@@ -132,6 +132,7 @@ class ToolExecutor:
             self.registry[t.name] = t
         self.timeout_s = timeout_s
         self.coord_frame = _frame.check_mode(coord_frame)
+        self.max_image_side = max_image_side  # SEEN çerçevesi: LLM'e gönderilen görselin uzun kenarı
 
     def names(self, allowed: Optional[Iterable[str]] = None) -> list[str]:
         """Kayıtlı araçlar; allowed verilirse yalnızca izinliler (kayıt sırası korunur)."""
@@ -163,7 +164,7 @@ class ToolExecutor:
         if tool is None:
             return Observation(text=f"HATA: bilinmeyen araç '{name}'")
         box: dict = {}
-        frame = _frame.Frame(self.coord_frame, int(image.shape[1]), int(image.shape[0]))
+        frame = _frame.Frame(self.coord_frame, int(image.shape[1]), int(image.shape[0]), self.max_image_side)
         px_params = _frame.params_to_pixels(params or {}, tool.params_schema, frame)
 
         def _target():
@@ -190,7 +191,7 @@ class ToolExecutor:
             obs = Observation(text=obs.text + " (UYARI: geçersiz/boş görsel yok sayıldı)", data=obs.data)
         obs.data = dict(obs.data or {})
         obs.data.setdefault("_elapsed_s", round(elapsed, 3))
-        if frame.norm:
+        if frame.converted:
             if px_params != (params or {}):
                 obs.data["_params_px"] = px_params
             if getattr(tool, "output_frames", None):

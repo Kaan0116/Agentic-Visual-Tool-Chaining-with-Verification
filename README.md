@@ -18,7 +18,8 @@ Görsel + Soru ─► Planner (VLM) ─► Tool Executor ─► Gözlem ─┐
 **v4 (şu anki sürüm):** önce araçsız bir taslak alınır (baseline ile aynı çağrı), planner onu araçlarla kontrol
 eder; taslaktan farklı bir cevap değişiklik kapısından (`agent.change_policy`) geçer. Araç koordinatları
 0–1000 göreli çerçevededir (Qwen3-VL'nin doğal çerçevesi), planner'a kategoriye göre araç seti gösterilir.
-Dev sonuçları ve v4 gerekçeleri: [`docs/SONUCLAR_dev.md`](docs/SONUCLAR_dev.md).
+Dev sonuçları ve v4 gerekçeleri: [`docs/SONUCLAR_dev.md`](docs/SONUCLAR_dev.md). Claude/Haiku hattı (v5: bozulma
+teşhisi promptu, `free` kapı, `seen` çerçeve): [`docs/SONUCLAR_haiku_dev.md`](docs/SONUCLAR_haiku_dev.md).
 
 ## Kurulum
 
@@ -80,7 +81,7 @@ Notlar:
 | `llm.log_path` | Her çağrı `logs/calls.jsonl`'a yazılır |
 | `pricing` | USD / 1M token; maliyet hesabı buradan |
 | `agent.max_steps` | Planner adım sınırı N (varsayılan 6) |
-| `agent.coord_frame` | `norm1000` (v4 varsayılanı): araç koordinatları aracın çalıştığı görsele göre 0–1000 göreli; executor piksele çevirir, gözlemler aynı çerçevede yazılır (`tools/_frame.py`). `pixel`: v3 (Claude için, `configs/claude.yaml`) |
+| `agent.coord_frame` | `norm1000` (v4 varsayılanı): araç koordinatları aracın çalıştığı görsele göre 0–1000 göreli; executor piksele çevirir, gözlemler aynı çerçevede yazılır (`tools/_frame.py`). `pixel`: v3. `seen` (v5, `configs/claude.yaml`): modelin gördüğü (llm.max_image_side'a küçültülmüş) görselin pikseli, executor ölçekler; küçültülmeyen görselde `pixel` ile aynı |
 | `agent.tools_by_category` | Kategoriye göre planner'a gösterilen araçlar (OCR 7, chart 7, counting 9); `null` = 15 aracın hepsi |
 | `agent.verify_draft_stop` | `true` (varsayılan): verifier taslağı onaylarsa araçsız durulur. `false`: yine en az `min_tool_calls` araçla kontrol edilir |
 | `agent.tool_timeout_s` | Araç başına süre sınırı |
