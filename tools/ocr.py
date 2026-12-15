@@ -26,6 +26,9 @@ LOCK_TIMEOUT_S = 60      # zaman aşımına uğramış bir çağrı motoru tutuy
 # paralel koşuda (agent.run --workers; araç + verifier OCR'ları) 60 sn'yi aşan bekleme ve "OCR engine busy"
 # hatası veriyordu. Havuz: her çağrı bir motoru tek başına kullanır, en fazla POOL_SIZE motor yaratılır.
 POOL_SIZE = max(1, min(4, (os.cpu_count() or 2) // 2))
+# Her motorun onnxruntime iş parçacığı sayısı. Varsayılan (tüm çekirdekler) havuzla çarpılınca işlemciyi boğuyordu:
+# 2 süreç x 4 motor x 16 iş parçacığı, %100 CPU, ajan koşusu ~8 dk -> ~25 dk.
+OCR_THREADS = max(1, (os.cpu_count() or 2) // (2 * POOL_SIZE))
 _pool: "queue.LifoQueue" = queue.LifoQueue()
 _pool_lock = threading.Lock()
 _pool_made = 0
@@ -51,6 +54,33 @@ def available_engines() -> list[str]:
     return out
 
 
+_make_lock = threading.Lock()
+
+
+def _new_rapid_engine():
+    """RapidOCR'ı OCR_THREADS iş parçacıklı onnxruntime oturumlarıyla kur (kütüphane bunu ayar olarak sunmuyor:
+    oturum seçenekleri sınıfı kurulum süresince sarılır)."""
+    from rapidocr_onnxruntime import RapidOCR
+    try:
+        import rapidocr_onnxruntime.utils as rutils
+        base = rutils.SessionOptions
+    except (ImportError, AttributeError):
+        return RapidOCR()
+
+    def limited_options():
+        o = base()
+        o.intra_op_num_threads = OCR_THREADS
+        o.inter_op_num_threads = 1
+        return o
+
+    with _make_lock:
+        rutils.SessionOptions = limited_options
+        try:
+            return RapidOCR()
+        finally:
+            rutils.SessionOptions = base
+
+
 @contextlib.contextmanager
 def _rapid_engine() -> Iterator:
     """Havuzdan bir RapidOCR motoru (yoksa ve sınır dolmadıysa yaratır); çağrı bitince havuza döner."""
@@ -64,8 +94,7 @@ def _rapid_engine() -> Iterator:
                 _pool_made += 1
         if make:
             try:
-                from rapidocr_onnxruntime import RapidOCR
-                eng = RapidOCR()
+                eng = _new_rapid_engine()
             except Exception:
                 with _pool_lock:
                     _pool_made -= 1
