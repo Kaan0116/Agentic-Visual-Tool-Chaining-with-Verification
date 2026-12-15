@@ -4,6 +4,9 @@ extends: claude.yaml
 
 llm:
   model: claude-haiku-5-5
+  anthropic:
+    effort: medium             # dev (2 tekrar): low -> medium ajan %61.3 -> %64.1, baseline %54.9 -> %54.2;
+                               # maliyet +%12. Baseline, taslak ve planner aynı effort'la (adil karşılaştırma)
 
 eval:
   judge:

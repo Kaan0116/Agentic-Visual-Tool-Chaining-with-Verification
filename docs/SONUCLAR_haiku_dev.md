@@ -1,7 +1,7 @@
 # Haiku 5.5 ile dev bölmesi: v5 değişiklikleri ve gerekçeleri
 
 Dev bölmesi: 71 soru (OCR 15, Counting 26, Chart 30). Model: `claude-haiku-5-5` (planner, baseline, taslak,
-verifier'ların LLM çağrıları), `effort: low`, `--config configs/haiku.yaml` (= `configs/claude.yaml` + Haiku).
+verifier'ların LLM çağrıları), h0–h2 `effort: low`, h3'ten itibaren `medium`, `--config configs/haiku.yaml` (= `configs/claude.yaml` + Haiku).
 Doğruluk katı kuralla (`eval/normalize.py: answers_match`), judge yok.
 
 **Gürültü:** Claude `temperature`/`seed` kabul etmiyor. Aynı ayarla iki önbelleksiz baseline koşusu 71 sorunun
@@ -25,7 +25,8 @@ Bir ajan koşusu (71 soru) ~$0.30 ve 6 paralel işle ~8 dk; baseline ~$0.02.
 |---|---|---|---|---|
 | h0: v4 kodu, `claude.yaml` (pixel, strict kapı, v3 promptu) | 37 / 34 | 36 / – | %50.7 | −0.7 pp |
 | h1: + bozulma teşhisi promptu, taslağa bağlanmama, `free` kapı | 39 / 36 | 42 / 41 | %58.5 | +5.6 pp |
-| h2: + `seen` çerçeve, cevap biçimi (özgün yazı, basılı birim) | 36 / 42 | 44 / 43 | **%61.3** | **+6.4 pp** |
+| h2: + `seen` çerçeve, cevap biçimi (özgün yazı, basılı birim) | 36 / 42 | 44 / 43 | %61.3 | +6.4 pp |
+| h3: + `effort: medium` (baseline, taslak, planner, verifier'lar) | 36 / 41 | 45 / 46 | **%64.1** | **+9.9 pp** |
 
 h2 kategori bazında (koşu 1 / koşu 2, baseline → ajan): OCR %33→%40 / %33→%40, Counting %58→%65 / %65→%58,
 Chart %53→%70 / %67→%73.
@@ -50,6 +51,10 @@ Chart %53→%70 / %67→%73.
    Claude için en iyi kol C idi (gördüğü görselin pikseli, kod ölçekler; `experiments/coord_frames/FINDINGS.md`).
    → Yeni çerçeve `agent.coord_frame: seen` (`tools/_frame.py`): planner gördüğü boyutları görür, executor
    ölçekler. Küçültülmeyen görsellerde `pixel` ile aynı. Dev'de 71 görselin 17'si 1568 px'ten büyük.
+
+5. **Effort.** `medium` baseline'ı değiştirmedi (%54.9 → %54.2, gürültü içinde) ama ajanı +2.8 puan artırdı:
+   ek düşünme araç çıktısı üzerinde akıl yürütürken (ölçek okuma, büyüme oranı hesabı) işe yarıyor.
+   Maliyet ajan koşusu başına $0.30 → $0.34. → `configs/haiku.yaml: effort: medium`.
 
 ## Açık kalanlar
 
