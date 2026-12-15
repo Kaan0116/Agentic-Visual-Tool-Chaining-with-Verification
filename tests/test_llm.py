@@ -91,6 +91,15 @@ def test_disk_cache(tmp_path):
     assert r2.cached and r2.text == r1.text and len(resp.prompts) == 1
 
 
+def test_cache_salt_separates_repeat_runs(tmp_path):
+    llm, _ = mock_llm(["a"], tmp_path)
+    k0 = llm._cache_key("s", "p", [], 10)
+    llm.cfg = {**llm.cfg, "cache_salt": "r2"}
+    k2 = llm._cache_key("s", "p", [], 10)
+    llm.cfg = {**llm.cfg, "cache_salt": None}
+    assert k2 != k0 and llm._cache_key("s", "p", [], 10) == k0  # salt yokken eski anahtarlar değişmez
+
+
 def test_unknown_provider():
     with pytest.raises(ValueError):
         LLM({"llm": {"provider": "nope"}})

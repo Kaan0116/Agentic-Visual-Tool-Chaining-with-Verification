@@ -1,0 +1,10 @@
+# Claude Haiku 5.5 ile hızlı/ucuz geliştirme döngüsü: --config configs/haiku.yaml
+# Kimlik: ANTHROPIC_API_KEY (.env) ya da `ant auth login` profili (SDK profili kendisi okur).
+extends: claude.yaml
+
+llm:
+  model: claude-haiku-5-5
+
+eval:
+  judge:
+    model: claude-haiku-5-5

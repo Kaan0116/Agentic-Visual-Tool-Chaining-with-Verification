@@ -77,6 +77,8 @@ def main(argv=None) -> int:
     ap.add_argument("--no-reasoning", action="store_true", help="config baseline.reasoning=false gibi")
     ap.add_argument("--workers", type=int, default=1, help="paralel API çağrısı (rate-limit'e dikkat)")
     ap.add_argument("--no-resume", action="store_true", help="biten item'ları da yeniden çalıştır")
+    ap.add_argument("--cache-salt", default=None,
+                    help="tekrar koşusu: LLM önbelleğini bu etiketle ayır (llm.cache_salt); aynı etiketle devam eder")
     ap.add_argument("--no-cache", action="store_true",
                     help="LLM disk önbelleğini kullanma (gürültü ölçümü için tekrar koşuları: eval.noise)")
     args = ap.parse_args(argv)
@@ -92,6 +94,8 @@ def main(argv=None) -> int:
         over["baseline"] = {"reasoning": False}
     if args.no_cache:
         over["llm"]["cache_dir"] = None
+    if args.cache_salt:
+        over["llm"]["cache_salt"] = args.cache_salt
     cfg = load_config(args.config, over)
     items = select_items(args.split, args.categories, args.ids, args.limit)
     if not items:

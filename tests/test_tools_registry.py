@@ -74,3 +74,20 @@ def test_executor_reports_bad_params():
     assert errs
     obs = ex.execute("crop", {"x1": 500, "y1": 500, "x2": 600, "y2": 600}, np.zeros((10, 10, 3), np.uint8))
     assert obs.text.startswith("HATA") and "empty or outside" in obs.text
+
+
+def test_registries_are_thread_safe_on_first_use(monkeypatch):
+    """agent.run --workers: ilk kullanımda paralel thread'ler yarım dolu sözlük görmemeli
+    (önceden bir thread "chart kategorisi için verifier yok" deyip verifier'sız koşuyordu)."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import tools.registry as treg
+    import verifiers.registry as vreg
+
+    monkeypatch.setattr(treg, "_tools", None)
+    monkeypatch.setattr(vreg, "_auto", None)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        tool_sets = list(pool.map(lambda _: frozenset(treg.all_tools()), range(16)))
+        verifier_sets = list(pool.map(lambda _: frozenset(vreg.all_verifiers()), range(16)))
+    assert set(tool_sets) == {frozenset(EXPECTED)}
+    assert len(set(verifier_sets)) == 1 and {"ocr", "chart", "counting"} <= verifier_sets[0]

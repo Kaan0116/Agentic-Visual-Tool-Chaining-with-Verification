@@ -6,6 +6,7 @@ register(MyVerifier()) da kullanılabilir (elle kayıt otomatiği ezer).
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Optional
 
 from common.discovery import discover_subclasses
@@ -14,6 +15,7 @@ from common.types import Verifier
 log = logging.getLogger(__name__)
 _manual: dict[str, Verifier] = {}
 _auto: Optional[dict[str, Verifier]] = None
+_lock = threading.Lock()  # paralel koşu (agent.run --workers): yarım dolu sözlük görülmesin
 
 
 def register(verifier: Verifier) -> None:
@@ -22,16 +24,18 @@ def register(verifier: Verifier) -> None:
 
 def _discover() -> dict[str, Verifier]:
     global _auto
-    if _auto is None:
-        _auto = {}
-        for cls in discover_subclasses("verifiers", Verifier):
-            try:
-                v = cls()
-            except Exception as e:  # noqa: BLE001
-                log.warning("%s örneklenemedi: %s", cls.__name__, e)
-                continue
-            if v.category:
-                _auto[v.category] = v
+    with _lock:
+        if _auto is None:
+            found: dict[str, Verifier] = {}
+            for cls in discover_subclasses("verifiers", Verifier):
+                try:
+                    v = cls()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("%s örneklenemedi: %s", cls.__name__, e)
+                    continue
+                if v.category:
+                    found[v.category] = v
+            _auto = found
     return _auto
 
 

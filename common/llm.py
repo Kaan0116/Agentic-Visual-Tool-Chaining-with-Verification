@@ -500,6 +500,8 @@ class LLM:
             meta["ollama"] = {"think": o.get("think", False), "num_ctx": o.get("num_ctx")}
         if json_mode:  # yalnızca açıkken eklenir: eski (JSON modsuz) önbellek anahtarları değişmez
             meta["json_mode"] = True
+        if self.cfg.get("cache_salt") not in (None, ""):  # tekrar koşuları (gürültü ölçümü): ayrı ama kalıcı önbellek
+            meta["cache_salt"] = str(self.cfg["cache_salt"])
         h.update(json.dumps(meta, sort_keys=True).encode())
         h.update((system or "").encode("utf-8"))
         h.update(b"\x00" + prompt.encode("utf-8"))

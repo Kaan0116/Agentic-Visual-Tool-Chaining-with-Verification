@@ -9,6 +9,7 @@ agent/executor.py aynı keşfi (common.discovery) kullanır; bu modül araçlar�
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Optional
 
 from common.discovery import discover_subclasses
@@ -16,23 +17,26 @@ from common.types import Tool
 
 log = logging.getLogger(__name__)
 _tools: Optional[dict[str, Tool]] = None
+_lock = threading.Lock()  # paralel koşu: yarım dolu sözlük görülmesin
 
 
 def all_tools() -> dict[str, Tool]:
     global _tools
-    if _tools is None:
-        _tools = {}
-        for cls in discover_subclasses("tools", Tool):
-            if not getattr(cls, "name", ""):
-                continue
-            try:
-                t = cls()
-            except Exception as e:  # noqa: BLE001
-                log.warning("Araç %s örneklenemedi: %s", cls.__name__, e)
-                continue
-            if t.name in _tools:
-                log.warning("Aynı isimli iki araç: %s", t.name)
-            _tools[t.name] = t
+    with _lock:
+        if _tools is None:
+            found: dict[str, Tool] = {}
+            for cls in discover_subclasses("tools", Tool):
+                if not getattr(cls, "name", ""):
+                    continue
+                try:
+                    t = cls()
+                except Exception as e:  # noqa: BLE001
+                    log.warning("Araç %s örneklenemedi: %s", cls.__name__, e)
+                    continue
+                if t.name in found:
+                    log.warning("Aynı isimli iki araç: %s", t.name)
+                found[t.name] = t
+            _tools = found
     return dict(_tools)
 
 

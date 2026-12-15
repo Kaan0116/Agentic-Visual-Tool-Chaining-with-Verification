@@ -15,6 +15,8 @@ import argparse
 import collections
 import logging
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from agent.loop import Agent
 from agent.trace import new_run_id, result_summary, safe_name
@@ -47,6 +49,10 @@ def main(argv=None) -> int:
     ap.add_argument("--run-id", default=None)
     ap.add_argument("--provider", default=None, help="config'teki llm.provider'ı ez (ör. mock)")
     ap.add_argument("--model", default=None, help="config'teki llm.model'i ez")
+    ap.add_argument("--cache-salt", default=None,
+                    help="tekrar koşusu: LLM önbelleğini bu etiketle ayır (llm.cache_salt); aynı etiketle devam eder")
+    ap.add_argument("--workers", type=int, default=1,
+                    help="paralel item sayısı (API sağlayıcılarında; Ollama'da 1 bırakın)")
     ap.add_argument("--no-resume", action="store_true",
                     help="aynı --run-id klasöründe trace'i olan item'ları da yeniden çalıştır")
     args = ap.parse_args(argv)
@@ -65,7 +71,8 @@ def main(argv=None) -> int:
 def cli_overrides(args) -> dict:
     """CLI bayrakları -> config geçersiz kılmaları (llm, agent, verifiers)."""
     over: dict = {}
-    llm_over = {k: v for k, v in {"provider": args.provider, "model": args.model}.items() if v}
+    llm_over = {k: v for k, v in {"provider": args.provider, "model": args.model,
+                                  "cache_salt": getattr(args, "cache_salt", None)}.items() if v}
     if llm_over:
         over["llm"] = llm_over
     agent_over = {}
@@ -114,15 +121,26 @@ def _run(args, cfg: dict) -> int:
         return 0
 
     n_ok, cost, calls, stops = 0, 0.0, 0, collections.Counter()
-    for it in items:
+    lock = threading.Lock()
+
+    def job(it):
+        nonlocal n_ok, cost, calls
         r = agent.run(it, max_steps=args.max_steps, use_verifier=not args.no_verifier,
                       min_tool_calls=args.min_tool_calls)
         ok = answers_match(it, r.final_answer)
-        n_ok += ok
-        cost += r.cost_usd
-        calls += r.n_calls
-        stops[r.stopped_by] += 1
-        print(("✓ " if ok else "✗ ") + result_summary(r, it.answer), flush=True)
+        with lock:
+            n_ok += ok
+            cost += r.cost_usd
+            calls += r.n_calls
+            stops[r.stopped_by] += 1
+            print(("✓ " if ok else "✗ ") + result_summary(r, it.answer), flush=True)
+
+    if args.workers <= 1:
+        for it in items:
+            job(it)
+    else:  # Agent.run item başına durumu yerelde tutar; kullanım sayacı ContextVar (thread başına)
+        with ThreadPoolExecutor(max_workers=args.workers) as pool:
+            list(pool.map(job, items))
     print(f"\ndoğruluk (bu çalıştırma)={n_ok}/{len(items)} ({n_ok / len(items):.1%}) | toplam çağrı={calls} | "
           f"toplam maliyet=${cost:.4f} | durma={dict(stops)}")
     print(f"trace'ler: {agent.writer.dir}   (tablo: python -m eval.run_eval {agent.writer.dir})")
