@@ -9,5 +9,5 @@ llm:
                                # maliyet +%12. Baseline, taslak ve planner aynı effort'la (adil karşılaştırma)
 
 eval:
-  judge:
-    model: claude-haiku-5-5
+  judge:                       # VTC-Bench puanlaması; değerlendirilen modelden farklı olsun (kendini puanlamasın)
+    model: claude-opus-5-5

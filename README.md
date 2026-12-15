@@ -153,7 +153,7 @@ python -m eval.ablation table --split dev --tag v4               # -> runs/ablat
 python -m eval.ablation table --split dev --tag v4 --judge       # + LLM judge (VTC-Bench yöntemi)
 
 # 3) Tek koşu: kategori tablosu, final_from dağılımı (her kaynağın doğruluğu), araçsız cevap oranı
-python -m eval.run_eval runs/v4_dev_agent_verif_strict_n6 --compare runs/v4_dev_baseline
+python -m eval.run_eval runs/v4_dev_agent_verif_strict_n6 --compare runs/v4_dev_baseline --judge   # VTC-Bench puanlaması
 
 # 4) Hata analizi, verifier ölçümü (taslak kararları ve second look ayrı raporlanır), araç zinciri
 python -m eval.error_analysis runs/v4_dev_agent_verif_strict_n6 --baseline runs/v4_dev_baseline

@@ -1,11 +1,12 @@
 # v5 sonuçları (dev ve test): değişiklikleri ve gerekçeleri
 
-> **Nihai test sonucu** (164 soru, bir kez değerlendirildi): ajan **%59.5**, baseline **%47.3**, fark **+12.2 puan**.
+> **Nihai test sonucu** (164 soru, bir kez değerlendirildi): VTC-Bench yöntemiyle (LLM judge) ajan
+> **%63.1**, baseline **%50.0**, fark **+13.1 puan**. Yalnız katı eşleşmeyle: %59.5 / %47.3, +12.2 puan.
 > Ayrıntı: [Nihai test değerlendirmesi](#nihai-test-değerlendirmesi). Aşağıdaki dev sayıları ayar yapılan bölmedendir.
 
 Dev bölmesi: 71 soru (OCR 15, Counting 26, Chart 30). Model: `configs/claude_small.yaml` içindeki `llm.model` (planner, baseline, taslak,
 verifier'ların LLM çağrıları), h0–h2 `effort: low`, h3'ten itibaren `medium`, `--config configs/claude_small.yaml` (`configs/claude.yaml` üzerine kurulu).
-Doğruluk katı kuralla (`eval/normalize.py: answers_match`), judge yok.
+Doğruluk katı kuralla (`eval/normalize.py: answers_match`); nihai dev ve test sonuçları ayrıca LLM judge ile puanlandı.
 
 **Gürültü:** Claude `temperature`/`seed` kabul etmiyor. Aynı ayarla iki önbelleksiz baseline koşusu 71 sorunun
 19'unda farklı cevap verdi, 7'sinde doğruluk değişti (%47.9 / %52.1). Bu yüzden her kol iki kez koşuldu
@@ -17,7 +18,7 @@ python -m baseline.run_baseline $H --run-id h2_dev_baseline --workers 8
 python -m baseline.run_baseline $H --run-id h2_dev_baseline_r2 --cache-salt r2 --workers 8
 python -m agent.run $H --run-id h2_dev_agent --workers 6
 python -m agent.run $H --run-id h2_dev_agent_r2 --cache-salt r2 --workers 6
-python -m eval.run_eval runs/h2_dev_agent --compare runs/h2_dev_baseline
+python -m eval.run_eval runs/h2_dev_agent --compare runs/h2_dev_baseline --judge --judge-provider anthropic --judge-model claude-opus-5-5
 ```
 
 Bir ajan koşusu (71 soru) ~$0.30 ve 6 paralel işle ~8 dk; baseline ~$0.02.
@@ -152,6 +153,24 @@ ikisinin ortalaması, katı eşleşme, sonuca göre ayar ya da yeniden koşu yok
 CI: soru bazında eşli bootstrap (iki tekrarın farkının ortalaması). McNemar, tekrar başına: p=0.002 ve p<0.001.
 Maliyet: ajan soru başına ~$0.0050, baseline ~$0.0003 (yaklaşık 15 kat).
 
+**VTC-Bench yöntemiyle (LLM judge) — ana sonuç.** Aynı kayıtlı cevaplar; ajan ve baseline yeniden koşulmadı. Önce katı
+kural, kural "yanlış" derse judge (yalnız yanlıştan doğruya çevirebilir). Katı sonuç görüldükten sonra eklendi; judge modeli
+kararlar görülmeden, değerlendirilen modelden farklı seçildi (`eval.judge.model`).
+
+| kategori | n | baseline (1. / 2.) | ajan (1. / 2.) | baseline ort. | ajan ort. | fark [%95 CI] |
+|---|---|---|---|---|---|---|
+| ocr | 35 | 13 / 10 | 19 / 19 | %32.9 | %54.3 | +21.4 [+10.0, +34.3] |
+| counting | 59 | 27 / 33 | 36 / 37 | %50.8 | %61.9 | +11.0 [+2.5, +19.5] |
+| chart | 70 | 42 / 39 | 46 / 50 | %57.9 | %68.6 | +10.7 [+2.9, +18.6] |
+| **hepsi** | 164 | 82 / 82 | 101 / 106 | **%50.0** | **%63.1** | **+13.1 [+7.9, +18.3]** |
+
+Judge 104 cevaba baktı, 21'ini doğru saydı (hepsi OCR, 6 soru): "WC-29-56" = "WC2956" gibi. Tartışmalı iki soru: "Hunan" =
+"湖南" ve "Nikolaikirche Univ." = "Nikolaikirche"; ikisi de ajan ve baseline'da iki tekrarda aynı, farkı etkilemez.
+İkinci bir judge modeli (değerlendirilen model) %62.5 / %49.4 ve aynı farkı (+13.1) verdi.
+Dev, aynı judge: ajan 48 / 49 (%68.3), baseline 36 / 36 (%50.7), +17.6 puan.
+
+Aşağıdaki maddeler katı eşleşme sayılarıyladır.
+
 - **Dev'den düşük:** ajan %66.9 -> %59.5, fark +16.2 -> +12.2 puan. Ayarlar dev'de seçildiği için beklenen yönde;
   baseline da testte daha düşük (%50.7 -> %47.3).
 - **Verifier kazancın kaynağı değil:** koşu başına cevapların yalnız 7-9'u `verified` ile bitti. 20 kararın 15'i doğru;
@@ -172,7 +191,7 @@ Maliyet: ajan soru başına ~$0.0050, baseline ~$0.0003 (yaklaşık 15 kat).
 | temperature 0 / seed | Claude kabul etmiyor; önbellek + 2 tekrar ortalaması |
 | "En az iki adımlı döngü" | Verifier taslağı onaylarsa araçsız durulur (~%6). `verify_draft_stop: false` her cevapta en az bir araç ister |
 | Verifier katkısı ablation ile | ✓ h7: ölçülebilir katkı yok (madde 8) |
-| VTC-Bench puanlaması LLM judge (varsayılan gpt-4o-mini) | Bizde katı kural; `--judge` ile judge'lı sütun ayrı |
+| VTC-Bench puanlaması LLM judge (varsayılan gpt-4o-mini) | ✓ Ana sonuç judge'lı (önce kural, yanlışsa judge). Judge gpt-4o-mini değil `eval.judge.model`; promptlar bizim |
 
 ## Açık kalanlar
 
